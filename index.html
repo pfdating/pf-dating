@@ -1,0 +1,1924 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>PF Dating</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --bg: #F7F6F2;
+      --surface: #FFFFFF;
+      --subtle: #F2F0EC;
+      --border: #E5E2DC;
+      --accent: #2E6F5E;
+      --ink: #1E293B;
+      --muted: #64748B;
+      --danger: #D9534F;
+      --danger-bg: #FBECEB;
+      --super: #D97706;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100dvh;
+      background: var(--bg);
+      color: var(--ink);
+      overflow-x: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", "Helvetica Neue", Arial, sans-serif;
+    }
+    .hide-scroll::-webkit-scrollbar { display: none; }
+    .hide-scroll { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes popIn {
+      from { opacity: 0; transform: translateY(10px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .pop-in { animation: popIn 0.22s ease-out; }
+    .swipe-card {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      will-change: transform, opacity;
+      cursor: grab;
+    }
+    .swipe-card:active { cursor: grabbing; }
+    .swipe-transition {
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease-out, box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+    .stamp {
+      position: absolute;
+      top: 18px;
+      padding: 6px 14px;
+      border-radius: 10px;
+      border-width: 3px;
+      font-size: 18px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      pointer-events: none;
+      opacity: 0;
+      z-index: 20;
+      background: rgba(255, 255, 255, 0.9);
+    }
+    .stamp-like { left: 16px; color: #2E6F5E; border-color: #2E6F5E; transform: rotate(-14deg); }
+    .stamp-pass { right: 16px; color: #D9534F; border-color: #D9534F; transform: rotate(14deg); }
+    .stamp-super { left: 50%; top: 52%; color: #D97706; border-color: #D97706; transform: translate(-50%, -50%); }
+  </style>
+</head>
+<body class="min-h-screen bg-[#F7F6F2] text-[#1E293B]">
+
+  <!-- Full-screen Auth Gate (Shown whenever logged out) -->
+  <div id="auth-gate" class="hidden min-h-screen flex items-center justify-center p-4 bg-[#F7F6F2]"></div>
+
+  <!-- Main App Shell (Hidden while logged out) -->
+  <div id="app-shell" class="hidden min-h-screen flex flex-col">
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-[#E5E2DC]">
+      <div class="max-w-5xl mx-auto px-3 sm:px-5 h-16 flex items-center justify-between gap-2.5">
+        <!-- Brand -->
+        <div class="flex items-center gap-2.5 shrink-0 cursor-pointer" onclick="app.setTab(app.user?.role === 'ADMIN' ? 'admin' : 'discover')">
+          <div class="w-9 h-9 rounded-xl bg-[#2E6F5E] text-white flex items-center justify-center shadow-sm">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12Z"/>
+            </svg>
+          </div>
+          <div class="leading-tight">
+            <div class="font-extrabold text-sm text-[#1E293B]">PF Dating</div>
+            <div id="brand-subtitle" class="hidden sm:block text-[10px] font-bold tracking-wide text-[#64748B]"></div>
+          </div>
+        </div>
+
+        <!-- Desktop Navigation (User sees ONLY Discover, Matches & Chat, Profile) -->
+        <nav id="top-nav" class="hidden md:flex items-center gap-1 py-1"></nav>
+
+        <!-- Language + Log Out -->
+        <div class="flex items-center gap-2 shrink-0">
+          <div class="inline-flex rounded-lg border border-[#E5E2DC] bg-[#F2F0EC] p-0.5 text-xs font-bold">
+            <button id="lang-en" onclick="app.setLang('en')" class="px-2 py-1 rounded-md">EN</button>
+            <button id="lang-zh" onclick="app.setLang('zh')" class="px-2 py-1 rounded-md">繁中</button>
+          </div>
+          <button id="btn-logout" onclick="app.logout()" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[#E5E2DC] bg-white hover:bg-[#F2F0EC] text-[#1E293B]"></button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content" class="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-5 pt-5 pb-24 md:py-6"></main>
+
+    <!-- Mobile Bottom Navigation (outside <header> so fixed positioning works) -->
+    <nav id="mobile-nav" class="hidden" style="padding-bottom: max(0.5rem, env(safe-area-inset-bottom));"></nav>
+  </div>
+
+  <!-- Match Celebration Modal -->
+  <div id="match-modal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"></div>
+
+  <!-- Report Modal -->
+  <div id="report-modal" class="hidden fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"></div>
+
+  <!-- Toast Stack -->
+  <div id="toast-container" class="fixed bottom-20 md:bottom-4 right-4 z-50 flex flex-col gap-2 max-w-xs"></div>
+
+<script>
+// =========================================================================
+// API Configuration (same-origin when served by FastAPI on port 8000)
+// =========================================================================
+const API_BASE = (() => {
+  const host = window.location.hostname;
+  if (window.location.port === '8000' && (host === '127.0.0.1' || host === 'localhost')) return '';
+  if (host === '127.0.0.1' || host === 'localhost') return 'http://127.0.0.1:8000';
+  // If deployed to GitHub Pages later, replace '' with your HTTPS FastAPI URL
+  return '';
+})();
+
+const TOKEN_KEY = 'pf_access_token_v1';
+const LANG_KEY = 'pf_lang_v1';
+
+const tokenStore = {
+  mem: {},
+  get(key) {
+    try { return window.localStorage.getItem(key); } catch (e) { return this.mem[key] ?? null; }
+  },
+  set(key, val) {
+    try { window.localStorage.setItem(key, val); } catch (e) { this.mem[key] = String(val); }
+  },
+  remove(key) {
+    try { window.localStorage.removeItem(key); } catch (e) { delete this.mem[key]; }
+  }
+};
+
+// =========================================================================
+// Helpers
+// =========================================================================
+function esc(str) {
+  return String(str ?? '').replace(/[&<>"']/g, s => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[s]));
+}
+
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function calcAge(bdayStr) {
+  if (!bdayStr || !/^\d{4}-\d{2}-\d{2}$/.test(bdayStr)) return NaN;
+  const [y, m, d] = bdayStr.split('-').map(Number);
+  const now = new Date();
+  let age = now.getFullYear() - y;
+  const mm = (now.getMonth() + 1) - m;
+  if (mm < 0 || (mm === 0 && now.getDate() < d)) age--;
+  return age;
+}
+
+function fmtCountdown(msLeft) {
+  if (msLeft <= 0) return '00:00:00';
+  const totalSec = Math.floor(msLeft / 1000);
+  const h = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+  const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+  const s = String(totalSec % 60).padStart(2, '0');
+  return `${h}:${m}:${s}`;
+}
+
+function timeShort(iso) {
+  try {
+    return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  } catch (e) { return ''; }
+}
+
+const CITY_COORDS = [
+  { key: 'Kaohsiung (Sanmin)', zh: '高雄（三民區）' },
+  { key: 'Kaohsiung (Yanchao)', zh: '高雄（燕巢區）' },
+  { key: 'Kaohsiung (Zuoying)', zh: '高雄（左營區）' },
+  { key: 'Kaohsiung (Lingya)', zh: '高雄（苓雅區）' },
+  { key: 'Kaohsiung (Gushan)', zh: '高雄（鼓山區）' },
+  { key: 'Tainan (East)', zh: '台南（東區）' },
+  { key: 'Taichung (West)', zh: '台中（西區）' },
+  { key: 'Taipei (Daan)', zh: '台北（大安區）' }
+];
+
+const AVATAR_GRADIENTS = [
+  'from-[#2E6F5E] to-[#4A9681]',
+  'from-[#3B5998] to-[#5B7DB1]',
+  'from-[#8B5E3C] to-[#C28D64]',
+  'from-[#475569] to-[#64748B]',
+  'from-[#5C4D7D] to-[#8774B2]',
+  'from-[#2B6CB0] to-[#4299E1]',
+  'from-[#7C4A52] to-[#B06C76]',
+  'from-[#3D6E59] to-[#6E9E88]'
+];
+
+const I18N = {
+  en: {
+    brandSubtitle: '18+ Verified • 72h Match',
+    discover: 'Discover',
+    matches: 'Matches & Chat',
+    profile: 'Profile',
+    moderation: 'Moderation',
+    logout: 'Log Out',
+    signUp: 'Create Account',
+    logIn: 'Log In',
+    authSubtitle: '18+ verified dating with 72-hour interactive matching',
+    firstName: 'First Name',
+    email: 'Email Address',
+    password: 'Password (min 6 chars)',
+    birthday: 'Date of Birth (18+ required)',
+    gender: 'Gender',
+    city: 'City / Area',
+    intent: 'Looking For',
+    male: 'Male',
+    female: 'Female',
+    other: 'Other',
+    all: 'Everyone',
+    confirm18: 'I confirm that I am at least 18 years old.',
+    continueVerify: 'Continue to Verification',
+    verifyTitle: 'Verify Your Account',
+    verifyDesc: 'Enter the 6-digit code to finish creating your new 18+ account.',
+    verifyServerNote: 'Check your email or backend terminal for the 6-digit code.',
+    verifyBtn: 'Verify & Start',
+    autoFillCode: 'Auto-fill',
+    backToSignup: 'Back to Sign Up',
+    intentLabels: {
+      RELATIONSHIP: 'Long-term Relationship',
+      MARRIAGE: 'Marriage-minded',
+      FRIENDS: 'Friends & Chat',
+      CASUAL: 'Casual Dating'
+    },
+    welcomeTitle: 'Your new account is ready!',
+    welcomeDesc: 'Add a short bio and pick a few interests below, or jump straight into swiping.',
+    goDiscover: 'Start Swiping →',
+    loading: 'Loading...',
+    noCards: 'You have seen everyone nearby for today.',
+    noCardsHint: 'Try widening your distance or preferences in Profile to see more people.',
+    pass: 'Pass',
+    super: 'Super',
+    like: 'Like',
+    swipeHint: 'Swipe left to Pass • Swipe up to Super Like • Swipe right to Like',
+    kmAway: 'km away',
+    shared: 'shared interests',
+    cardsLeft: 'Left today',
+    superLeft: 'Super Likes',
+    report: 'Report',
+    block: 'Block',
+    unmatch: 'Unmatch',
+    matchesTitle: 'Matches',
+    noMatches: 'No matches yet. Swipe right or up in Discover to meet someone new!',
+    chatPlaceholder: 'Write a message...',
+    send: 'Send',
+    sayHi: 'Say hi within 72 hours to unlock unlimited chat!',
+    expiredLock: 'This match expired after 72 hours without both people messaging.',
+    cancelledLock: 'This match is no longer active.',
+    pendingNote: 'Both of you need to send a message within 72h to keep this match open.',
+    activeNote: 'Active match — no time limit.',
+    saveProfile: 'Save Profile',
+    saveAndGo: 'Save & Start Swiping →',
+    interests: 'Interests',
+    bio: 'About Me',
+    prefs: 'Discovery Preferences',
+    minAge: 'Min Age (18+)',
+    maxAge: 'Max Age',
+    maxDist: 'Max Distance (km)',
+    prefGender: 'Show Me',
+    matchPopupTitle: "It's a Match!",
+    matchPopupDesc: 'You both liked each other. Say hi within 72 hours to keep the conversation open.',
+    sendMsgNow: 'Send a Message',
+    keepSwiping: 'Keep Swiping',
+    modalReportTitle: 'Report Profile',
+    modalReportPlaceholder: 'Tell us what went wrong (min 3 chars: harassment, fake profile, spam...)',
+    cancel: 'Cancel',
+    submitReport: 'Submit Report',
+    modTitle: 'Moderation Queue',
+    modRefresh: 'Refresh',
+    stampLike: 'LIKE',
+    stampPass: 'PASS',
+    stampSuper: 'SUPER',
+    sessionExpired: 'Session expired. Please log in again.',
+    networkErr: 'Cannot reach backend server. Make sure uvicorn is running at http://127.0.0.1:8000.'
+  },
+  zh: {
+    brandSubtitle: '18+ 驗證 • 72 小時配對',
+    discover: '探索',
+    matches: '配對與聊天',
+    profile: '個人檔案',
+    moderation: '檢舉管理',
+    logout: '登出',
+    signUp: '建立新帳號',
+    logIn: '登入',
+    authSubtitle: '18+ 年齡驗證 × 72 小時限時互動交友',
+    firstName: '名字／暱稱',
+    email: '電子信箱',
+    password: '密碼（至少 6 碼）',
+    birthday: '出生日期（須滿 18 歲）',
+    gender: '性別',
+    city: '所在地區',
+    intent: '交友目的',
+    male: '男',
+    female: '女',
+    other: '其他',
+    all: '不限',
+    confirm18: '我確認本人已年滿 18 歲。',
+    continueVerify: '下一步：帳號驗證',
+    verifyTitle: '完成帳號驗證',
+    verifyDesc: '請輸入 6 位數驗證碼以啟用您的全新 18+ 帳號。',
+    verifyServerNote: '請至電子信箱或後端終端機查看 6 位數驗證碼。',
+    verifyBtn: '完成驗證並開始',
+    autoFillCode: '自動填入',
+    backToSignup: '返回註冊',
+    intentLabels: {
+      RELATIONSHIP: '穩定交往',
+      MARRIAGE: '以結婚為前提',
+      FRIENDS: '純聊天交友',
+      CASUAL: '輕鬆約會'
+    },
+    welcomeTitle: '您的全新帳號已建立完成！',
+    welcomeDesc: '歡迎填寫簡介與選擇興趣標籤，或直接前往探索開始滑動配對。',
+    goDiscover: '開始滑動配對 →',
+    loading: '載入中...',
+    noCards: '今天附近的對象都看完囉！',
+    noCardsHint: '可以到「個人檔案」放寬距離或年齡條件看看更多對象。',
+    pass: '略過',
+    super: '超級喜歡',
+    like: '喜歡',
+    swipeHint: '左滑略過 • 上滑超級喜歡 • 右滑喜歡',
+    kmAway: '公里',
+    shared: '個共同興趣',
+    cardsLeft: '今日剩餘',
+    superLeft: '超級喜歡',
+    report: '檢舉',
+    block: '封鎖',
+    unmatch: '解除配對',
+    matchesTitle: '配對清單',
+    noMatches: '目前還沒有配對，去探索頁面右滑或上滑認識新朋友吧！',
+    chatPlaceholder: '輸入訊息...',
+    send: '傳送',
+    sayHi: '72 小時內打聲招呼，雙方發言即可永久開啟對話！',
+    expiredLock: '超過 72 小時未完成雙方互動，此配對已自動結束。',
+    cancelledLock: '此配對已解除。',
+    pendingNote: '雙方須在 72 小時內各發送至少 1 則訊息，才會永久保留對話。',
+    activeNote: '對話已永久開啟，沒有時間限制。',
+    saveProfile: '儲存檔案',
+    saveAndGo: '儲存並開始探索 →',
+    interests: '興趣標籤',
+    bio: '關於我',
+    prefs: '篩選偏好',
+    minAge: '最小年齡 (18+)',
+    maxAge: '最大年齡',
+    maxDist: '最大距離 (公里)',
+    prefGender: '顯示對象',
+    matchPopupTitle: '配對成功！',
+    matchPopupDesc: '你們互相喜歡了！請在 72 小時內開啟對話。',
+    sendMsgNow: '立即傳送訊息',
+    keepSwiping: '繼續滑動',
+    modalReportTitle: '檢舉使用者',
+    modalReportPlaceholder: '請簡述違規情況（至少 3 字：騷擾、假帳號、垃圾訊息...）',
+    cancel: '取消',
+    submitReport: '送出檢舉',
+    modTitle: '檢舉審核後台',
+    modRefresh: '重新整理',
+    stampLike: '喜歡',
+    stampPass: '略過',
+    stampSuper: '超喜歡',
+    sessionExpired: '登入已逾時，請重新登入。',
+    networkErr: '無法連線到後端伺服器，請確認 uvicorn 正在 http://127.0.0.1:8000 執行。'
+  }
+};
+
+// =========================================================================
+// Main Application (Connected to FastAPI + MySQL)
+// =========================================================================
+const app = {
+  lang: 'en',
+  user: null,
+  tags: [],
+  discover: null,
+  matches: [],
+  messagesByMatch: {},
+  reports: [],
+  draftTagIds: new Set(),
+
+  currentTab: 'discover',
+  authMode: 'register',
+  authError: '',
+  lastAuthEmail: '',
+  pendingEmail: '',
+  pendingCode: '',
+  isBusyAuth: false,
+
+  selectedMatchId: null,
+  justRegistered: false,
+  reportTargetId: null,
+  isAnimatingSwipe: false,
+  isSendingMsg: false,
+  loadingDiscover: false,
+  loadingMatches: false,
+  loadingAdmin: false,
+
+  timerInterval: null,
+  pollInterval: null,
+  lastExpireCheckAt: 0,
+  lastMsgSnapshot: '',
+  lastMatchSnapshot: '',
+
+  t() { return I18N[this.lang]; },
+
+  async api(path, options = {}) {
+    const token = tokenStore.get(TOKEN_KEY);
+    const headers = { ...(options.headers || {}) };
+    if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    let res;
+    try {
+      res = await fetch(`${API_BASE}${path}`, {
+        method: options.method || 'GET',
+        headers,
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined
+      });
+    } catch (e) {
+      throw new Error(this.t().networkErr);
+    }
+
+    if (res.status === 401 && !options.skipAuthRedirect) {
+      this.handleUnauthorized();
+      const err = new Error(this.t().sessionExpired);
+      err.handled = true;
+      throw err;
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      let msg = `Request failed (${res.status})`;
+      if (typeof data.detail === 'string') {
+        msg = data.detail;
+      } else if (Array.isArray(data.detail) && data.detail.length > 0) {
+        msg = data.detail.map(d => d.msg || 'Invalid input').join(' • ');
+      }
+      throw new Error(msg);
+    }
+    return data;
+  },
+
+  handleUnauthorized() {
+    this.stopLoops();
+    tokenStore.remove(TOKEN_KEY);
+    this.user = null;
+    this.matches = [];
+    this.discover = null;
+    this.messagesByMatch = {};
+    this.selectedMatchId = null;
+    this.authMode = 'login';
+    this.authError = this.t().sessionExpired;
+    this.showAuthGate();
+  },
+
+  stopLoops() {
+    if (this.timerInterval) { clearInterval(this.timerInterval); this.timerInterval = null; }
+    if (this.pollInterval) { clearInterval(this.pollInterval); this.pollInterval = null; }
+  },
+
+  async init() {
+    const savedLang = tokenStore.get(LANG_KEY);
+    if (savedLang === 'en' || savedLang === 'zh') this.lang = savedLang;
+
+    const token = tokenStore.get(TOKEN_KEY);
+    if (!token) {
+      this.authMode = 'register';
+      this.authError = '';
+      this.showAuthGate();
+      return;
+    }
+
+    try {
+      const [me, tags] = await Promise.all([
+        this.api('/api/me'),
+        this.api('/api/tags')
+      ]);
+      this.user = me;
+      this.tags = tags;
+      this.draftTagIds = new Set(me.interest_tag_ids || []);
+      this.currentTab = me.role === 'ADMIN' ? 'admin' : 'discover';
+      await this.enterApp();
+    } catch (err) {
+      if (!err.handled) {
+        this.authMode = 'login';
+        this.authError = err.message;
+        this.showAuthGate();
+      }
+    }
+  },
+
+  async enterApp() {
+    document.getElementById('auth-gate').classList.add('hidden');
+    document.getElementById('app-shell').classList.remove('hidden');
+    this.renderChrome();
+    this.render();
+
+    this.stopLoops();
+    this.timerInterval = setInterval(() => this.updateCountdowns(), 1000);
+    this.pollInterval = setInterval(() => {
+      if (document.hidden || !this.user || this.user.role === 'ADMIN') return;
+      if (this.currentTab === 'matches') this.loadMatches(true);
+    }, 4000);
+
+    if (this.user.role === 'ADMIN') {
+      await this.loadAdminReports();
+    } else {
+      const tasks = [this.loadMatches(true)];
+      if (this.currentTab === 'discover') tasks.push(this.loadDiscover());
+      await Promise.all(tasks);
+    }
+  },
+
+  setLang(lang) {
+    this.lang = lang;
+    tokenStore.set(LANG_KEY, lang);
+    if (!this.user) this.renderAuthGate();
+    else {
+      this.renderChrome();
+      this.render();
+    }
+  },
+
+  showToast(msg, type = 'info') {
+    const box = document.getElementById('toast-container');
+    const el = document.createElement('div');
+    const styles = {
+      success: 'bg-[#2E6F5E] text-white border-[#2E6F5E]',
+      error: 'bg-[#D9534F] text-white border-[#D9534F]',
+      warn: 'bg-amber-600 text-white border-amber-600',
+      info: 'bg-[#1E293B] text-white border-[#1E293B]'
+    };
+    el.className = `pop-in px-4 py-2.5 rounded-xl shadow-lg border text-xs font-semibold ${styles[type] || styles.info}`;
+    el.textContent = msg;
+    box.appendChild(el);
+    setTimeout(() => el.remove(), 3200);
+  },
+
+  // -----------------------------------------------------------------------
+  // Auth Gate (Create Account / Email Verify / Login via FastAPI)
+  // -----------------------------------------------------------------------
+  showAuthGate() {
+    document.getElementById('app-shell').classList.add('hidden');
+    document.getElementById('auth-gate').classList.remove('hidden');
+    this.renderAuthGate();
+  },
+
+  setAuthMode(mode) {
+    this.authMode = mode;
+    this.authError = '';
+    this.renderAuthGate();
+  },
+
+  handleBirthdayPreview(val) {
+    const badge = document.getElementById('age-badge');
+    if (!badge) return;
+    if (!val) { badge.innerHTML = ''; return; }
+    const age = calcAge(val);
+    if (isNaN(age)) { badge.innerHTML = ''; return; }
+    const zh = this.lang === 'zh';
+    if (age >= 18) {
+      badge.innerHTML = `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-[#2E6F5E] bg-[#E8F3EF] px-2 py-0.5 rounded-full">✓ ${zh ? `${age} 歲（符合 18+ 資格）` : `Age ${age} — Eligible (18+)`}</span>`;
+    } else {
+      badge.innerHTML = `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-[#D9534F] bg-[#FBECEB] px-2 py-0.5 rounded-full">✕ ${zh ? `${age} 歲（須滿 18 歲）` : `Age ${age} — Must be 18+`}</span>`;
+    }
+  },
+
+  renderAuthGate() {
+    const gate = document.getElementById('auth-gate');
+    const t = this.t();
+    const zh = this.lang === 'zh';
+    const isReg = this.authMode === 'register';
+    const isVerify = this.authMode === 'verify';
+    const todayIso = todayStr();
+
+    const cityOpts = CITY_COORDS.map(c =>
+      `<option value="${esc(c.key)}">${esc(zh ? c.zh : c.key)}</option>`
+    ).join('');
+
+    gate.innerHTML = `
+      <div class="pop-in w-full max-w-md bg-white border border-[#E5E2DC] rounded-2xl shadow-lg p-6 sm:p-7">
+        <div class="flex items-start justify-between gap-3 mb-5">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-[#2E6F5E] text-white flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12Z"/>
+              </svg>
+            </div>
+            <div>
+              <h1 class="text-xl font-extrabold text-[#1E293B] leading-tight">PF Dating</h1>
+              <p class="text-xs text-[#64748B]">${esc(t.authSubtitle)}</p>
+            </div>
+          </div>
+          <div class="inline-flex rounded-lg border border-[#E5E2DC] bg-[#F2F0EC] p-0.5 text-xs font-bold shrink-0">
+            <button type="button" onclick="app.setLang('en')" class="px-2 py-1 rounded-md ${!zh ? 'bg-white text-[#1E293B] shadow-sm' : 'text-[#64748B]'}">EN</button>
+            <button type="button" onclick="app.setLang('zh')" class="px-2 py-1 rounded-md ${zh ? 'bg-white text-[#1E293B] shadow-sm' : 'text-[#64748B]'}">繁中</button>
+          </div>
+        </div>
+
+        ${isVerify ? `
+          <div class="border border-[#E5E2DC] rounded-xl p-4 bg-[#FAF9F6] mb-4">
+            <div class="font-bold text-sm text-[#2E6F5E] mb-1">✓ ${esc(t.verifyTitle)}</div>
+            <p class="text-xs text-[#64748B] mb-2">${esc(t.verifyDesc)} <span class="font-semibold text-[#1E293B]">(${esc(this.pendingEmail)})</span></p>
+            ${this.pendingCode ? `
+              <div class="text-xs bg-white border border-dashed border-[#2E6F5E]/40 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+                <span>${zh ? '開發驗證碼：' : 'Dev Code:'} <strong class="tracking-widest text-[#2E6F5E]">${esc(this.pendingCode)}</strong></span>
+                <button type="button" onclick="app.autofillCode()" class="text-[11px] font-bold text-[#2E6F5E] underline">${esc(t.autoFillCode)}</button>
+              </div>
+            ` : `<p class="text-[11px] text-[#64748B]">${esc(t.verifyServerNote)}</p>`}
+          </div>
+
+          ${this.authError ? `<div class="text-xs font-semibold text-[#D9534F] bg-[#FBECEB] border border-[#D9534F]/30 rounded-lg px-3 py-2 mb-3">${esc(this.authError)}</div>` : ''}
+
+          <form onsubmit="app.handleVerifySubmit(event)" class="space-y-3">
+            <input id="verify-code-input" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required placeholder="000000" class="w-full border border-[#E5E2DC] rounded-xl px-3.5 py-2.5 text-center tracking-[0.4em] font-bold text-base focus:outline-none focus:ring-2 focus:ring-[#2E6F5E]/30" />
+            <button id="auth-submit-btn" type="submit" ${this.isBusyAuth ? 'disabled' : ''} class="w-full py-2.5 rounded-xl bg-[#2E6F5E] hover:opacity-95 text-white font-bold text-sm disabled:opacity-50">${esc(t.verifyBtn)}</button>
+            <button type="button" onclick="app.setAuthMode('register')" class="w-full py-2 rounded-xl border border-[#E5E2DC] bg-white hover:bg-[#F2F0EC] text-[#64748B] font-semibold text-xs">${esc(t.backToSignup)}</button>
+          </form>
+        ` : `
+          <div class="grid grid-cols-2 gap-1 bg-[#F2F0EC] p-1 rounded-xl mb-4 text-sm font-semibold">
+            <button type="button" onclick="app.setAuthMode('register')" class="py-1.5 rounded-lg transition ${isReg ? 'bg-white text-[#1E293B] shadow-sm' : 'text-[#64748B]'}">${esc(t.signUp)}</button>
+            <button type="button" onclick="app.setAuthMode('login')" class="py-1.5 rounded-lg transition ${!isReg ? 'bg-white text-[#1E293B] shadow-sm' : 'text-[#64748B]'}">${esc(t.logIn)}</button>
+          </div>
+
+          ${this.authError ? `<div class="text-xs font-semibold text-[#D9534F] bg-[#FBECEB] border border-[#D9534F]/30 rounded-lg px-3 py-2 mb-3">${esc(this.authError)}</div>` : ''}
+
+          <form onsubmit="app.handleAuthSubmit(event)" class="space-y-3">
+            ${isReg ? `
+              <div>
+                <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.firstName)}</label>
+                <input name="first" required maxlength="60" autocomplete="given-name" placeholder="${zh ? '例如：小安' : 'Alex'}" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#2E6F5E]/30" />
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.birthday)}</label>
+                  <input name="birthday" type="date" max="${todayIso}" required autocomplete="bday" onchange="app.handleBirthdayPreview(this.value)" oninput="app.handleBirthdayPreview(this.value)" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#2E6F5E]/30" />
+                  <div id="age-badge" class="mt-1 min-h-[18px]"></div>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.gender)}</label>
+                  <select name="gender" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#2E6F5E]/30">
+                    <option value="M">${esc(t.male)}</option>
+                    <option value="F">${esc(t.female)}</option>
+                    <option value="OTHER">${esc(t.other)}</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.city)}</label>
+                  <select name="city" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#2E6F5E]/30">${cityOpts}</select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.intent)}</label>
+                  <select name="intent" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#2E6F5E]/30">
+                    <option value="RELATIONSHIP">${esc(t.intentLabels.RELATIONSHIP)}</option>
+                    <option value="FRIENDS">${esc(t.intentLabels.FRIENDS)}</option>
+                    <option value="MARRIAGE">${esc(t.intentLabels.MARRIAGE)}</option>
+                    <option value="CASUAL">${esc(t.intentLabels.CASUAL)}</option>
+                  </select>
+                </div>
+              </div>
+            ` : ''}
+
+            <div>
+              <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.email)}</label>
+              <input name="email" type="email" required autocomplete="email" value="${esc(this.lastAuthEmail)}" placeholder="you@example.com" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#2E6F5E]/30" />
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.password)}</label>
+              <input name="password" type="password" required minlength="6" autocomplete="${isReg ? 'new-password' : 'current-password'}" placeholder="••••••" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#2E6F5E]/30" />
+            </div>
+
+            ${isReg ? `
+              <label class="flex items-start gap-2.5 text-xs text-[#1E293B] bg-[#F7F6F2] border border-[#E5E2DC] rounded-xl p-3 cursor-pointer">
+                <input name="confirm18" type="checkbox" class="mt-0.5 accent-[#2E6F5E] w-4 h-4 rounded" />
+                <span><strong>${zh ? '18+ 確認：' : '18+ Confirmation:'}</strong> ${esc(t.confirm18)}</span>
+              </label>
+            ` : ''}
+
+            <button id="auth-submit-btn" type="submit" ${this.isBusyAuth ? 'disabled' : ''} class="w-full py-2.5 rounded-xl bg-[#2E6F5E] hover:opacity-95 text-white font-bold text-sm shadow-sm disabled:opacity-50">
+              ${esc(isReg ? t.continueVerify : t.logIn)}
+            </button>
+          </form>
+        `}
+      </div>
+    `;
+  },
+
+  async handleAuthSubmit(e) {
+    e.preventDefault();
+    if (this.isBusyAuth) return;
+    const fd = new FormData(e.target);
+    const zh = this.lang === 'zh';
+    const email = String(fd.get('email') || '').trim().toLowerCase();
+    const pw = String(fd.get('password') || '');
+    this.lastAuthEmail = email;
+
+    if (this.authMode === 'login') {
+      this.isBusyAuth = true;
+      this.authError = '';
+      this.renderAuthGate();
+      try {
+        const data = await this.api('/api/auth/login', {
+          method: 'POST',
+          skipAuthRedirect: true,
+          body: { email, password: pw }
+        });
+        tokenStore.set(TOKEN_KEY, data.access_token);
+        this.user = data.user;
+        this.draftTagIds = new Set(data.user.interest_tag_ids || []);
+        this.tags = await this.api('/api/tags');
+        this.currentTab = data.user.role === 'ADMIN' ? 'admin' : 'discover';
+        this.justRegistered = false;
+        this.discover = null;
+        this.matches = [];
+        this.messagesByMatch = {};
+        this.selectedMatchId = null;
+        await this.enterApp();
+      } catch (err) {
+        this.authError = err.message;
+        this.renderAuthGate();
+      } finally {
+        this.isBusyAuth = false;
+      }
+      return;
+    }
+
+    const bday = String(fd.get('birthday') || '');
+    const age = calcAge(bday);
+    if (isNaN(age) || age < 18) {
+      this.authError = zh ? '抱歉，未滿 18 歲無法註冊。' : 'Sorry, you must be at least 18 years old to join.';
+      this.renderAuthGate();
+      return;
+    }
+    if (!fd.get('confirm18')) {
+      this.authError = zh ? '請勾選確認您已年滿 18 歲。' : 'Please confirm that you are at least 18 years old.';
+      this.renderAuthGate();
+      return;
+    }
+    if (pw.length < 6) {
+      this.authError = zh ? '密碼至少需 6 個字元。' : 'Password must be at least 6 characters.';
+      this.renderAuthGate();
+      return;
+    }
+
+    this.isBusyAuth = true;
+    this.authError = '';
+    this.renderAuthGate();
+    try {
+      const data = await this.api('/api/auth/register', {
+        method: 'POST',
+        skipAuthRedirect: true,
+        body: {
+          email,
+          password: pw,
+          first_name: String(fd.get('first') || '').trim(),
+          last_name: '',
+          gender: String(fd.get('gender') || 'M'),
+          preferred_gender: 'ALL',
+          birthday: bday,
+          city: String(fd.get('city') || CITY_COORDS[0].key),
+          intent: String(fd.get('intent') || 'RELATIONSHIP'),
+          confirm_18: true
+        }
+      });
+      this.pendingEmail = data.email || email;
+      this.pendingCode = data.dev_code || '';
+      this.authMode = 'verify';
+      this.authError = '';
+      this.renderAuthGate();
+    } catch (err) {
+      this.authError = err.message;
+      this.renderAuthGate();
+    } finally {
+      this.isBusyAuth = false;
+    }
+  },
+
+  autofillCode() {
+    const el = document.getElementById('verify-code-input');
+    if (el && this.pendingCode) el.value = this.pendingCode;
+  },
+
+  async handleVerifySubmit(e) {
+    e.preventDefault();
+    if (this.isBusyAuth) return;
+    const code = String(new FormData(e.target).get('code') || '').trim();
+    const zh = this.lang === 'zh';
+
+    this.isBusyAuth = true;
+    this.authError = '';
+    this.renderAuthGate();
+    try {
+      const data = await this.api('/api/auth/verify', {
+        method: 'POST',
+        skipAuthRedirect: true,
+        body: { email: this.pendingEmail, code }
+      });
+      tokenStore.set(TOKEN_KEY, data.access_token);
+      this.user = data.user;
+      this.draftTagIds = new Set(data.user.interest_tag_ids || []);
+      this.tags = await this.api('/api/tags');
+      this.pendingEmail = '';
+      this.pendingCode = '';
+      this.discover = null;
+      this.matches = [];
+      this.messagesByMatch = {};
+      this.selectedMatchId = null;
+      this.justRegistered = true;
+      this.currentTab = 'profile';
+      this.showToast(zh ? '驗證完成！歡迎加入 PF Dating' : 'Verified! Welcome to PF Dating.', 'success');
+      await this.enterApp();
+    } catch (err) {
+      this.authError = err.message;
+      this.renderAuthGate();
+    } finally {
+      this.isBusyAuth = false;
+    }
+  },
+
+  logout() {
+    this.stopLoops();
+    tokenStore.remove(TOKEN_KEY);
+    this.user = null;
+    this.discover = null;
+    this.matches = [];
+    this.messagesByMatch = {};
+    this.reports = [];
+    this.selectedMatchId = null;
+    this.justRegistered = false;
+    this.pendingEmail = '';
+    this.pendingCode = '';
+    this.authMode = 'login';
+    this.authError = '';
+    this.lastMsgSnapshot = '';
+    this.lastMatchSnapshot = '';
+    this.showAuthGate();
+  },
+
+  // -----------------------------------------------------------------------
+  // Navbar (strictly scoped by role — regular users never see Admin)
+  // -----------------------------------------------------------------------
+  setTab(tab) {
+    if (!this.user) return;
+    if (tab === 'admin' && this.user.role !== 'ADMIN') tab = 'discover';
+    this.currentTab = tab;
+    if (tab === 'profile') {
+      this.draftTagIds = new Set(this.user.interest_tag_ids || []);
+    }
+    this.renderChrome();
+    this.render();
+    if (tab === 'discover') this.loadDiscover();
+    else if (tab === 'matches') this.loadMatches(false);
+    else if (tab === 'admin') this.loadAdminReports();
+  },
+
+  pendingMatchesCount() {
+    return this.matches.filter(m => m.status === 'PENDING').length;
+  },
+
+  renderChrome() {
+    const t = this.t();
+    const zh = this.lang === 'zh';
+    const isAdmin = this.user && this.user.role === 'ADMIN';
+    const pendingCount = this.pendingMatchesCount();
+
+    document.getElementById('brand-subtitle').textContent = t.brandSubtitle;
+    document.getElementById('lang-en').className = `px-2 py-1 rounded-md ${!zh ? 'bg-white text-[#1E293B] shadow-sm' : 'text-[#64748B]'}`;
+    document.getElementById('lang-zh').className = `px-2 py-1 rounded-md ${zh ? 'bg-white text-[#1E293B] shadow-sm' : 'text-[#64748B]'}`;
+    document.getElementById('btn-logout').textContent = t.logout;
+
+    const tabs = isAdmin
+      ? [{ id: 'admin', label: t.moderation }]
+      : [
+          { id: 'discover', label: t.discover },
+          { id: 'matches', label: t.matches, badge: pendingCount > 0 ? pendingCount : null },
+          { id: 'profile', label: t.profile }
+        ];
+
+    document.getElementById('top-nav').innerHTML = tabs.map(tb => {
+      const active = this.currentTab === tb.id;
+      const cls = `relative text-xs font-bold px-3.5 py-1.5 rounded-xl whitespace-nowrap transition ${
+        active ? 'bg-[#1E293B] text-white' : 'text-[#64748B] hover:bg-[#F2F0EC] hover:text-[#1E293B]'
+      }`;
+      const badgeHtml = tb.badge
+        ? `<span class="ml-1.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 text-[10px] rounded-full bg-[#2E6F5E] text-white">${tb.badge}</span>`
+        : '';
+      return `<button onclick="app.setTab('${tb.id}')" class="${cls}">${esc(tb.label)}${badgeHtml}</button>`;
+    }).join('');
+
+    const mobileNav = document.getElementById('mobile-nav');
+    if (mobileNav) {
+      if (isAdmin) {
+        mobileNav.className = 'hidden';
+        mobileNav.innerHTML = '';
+      } else {
+        mobileNav.className = 'md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-[#E5E2DC] grid grid-cols-3 pt-1.5';
+        const items = [
+          {
+            id: 'discover',
+            label: zh ? '探索' : 'Discover',
+            icon: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="16 8 14 14 8 16 10 10 16 8"/></svg>`,
+            badge: 0
+          },
+          {
+            id: 'matches',
+            label: zh ? '配對' : 'Chats',
+            icon: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
+            badge: pendingCount
+          },
+          {
+            id: 'profile',
+            label: zh ? '個人' : 'Profile',
+            icon: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>`,
+            badge: 0
+          }
+        ];
+        mobileNav.innerHTML = items.map(it => {
+          const active = this.currentTab === it.id;
+          return `
+            <button type="button" onclick="app.setTab('${it.id}')"
+              class="relative flex flex-col items-center justify-center py-1 gap-0.5 text-[11px] font-bold transition-colors ${active ? 'text-[#2E6F5E]' : 'text-[#64748B]'}">
+              <span class="relative inline-flex">
+                ${it.icon}
+                ${it.badge > 0 ? `<span class="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#2E6F5E] text-white text-[10px] font-bold flex items-center justify-center">${it.badge}</span>` : ''}
+              </span>
+              <span>${esc(it.label)}</span>
+            </button>`;
+        }).join('');
+      }
+    }
+  },
+
+  // -----------------------------------------------------------------------
+  // Discover & Swiping (GET /api/discover, POST /api/swipes)
+  // -----------------------------------------------------------------------
+  async loadDiscover() {
+    this.loadingDiscover = true;
+    if (!this.discover && this.currentTab === 'discover') {
+      this.renderDiscover(document.getElementById('main-content'));
+    }
+    try {
+      const data = await this.api('/api/discover');
+      this.discover = data;
+    } catch (err) {
+      if (!err.handled) this.showToast(err.message, 'error');
+    } finally {
+      this.loadingDiscover = false;
+      if (this.user && this.currentTab === 'discover') {
+        this.renderDiscover(document.getElementById('main-content'));
+      }
+    }
+  },
+
+  triggerSwipeAnim(action) {
+    if (this.isAnimatingSwipe) return;
+    const card = document.getElementById('active-swipe-card');
+    if (!card) return;
+    const targetId = Number(card.getAttribute('data-target-id'));
+    const zh = this.lang === 'zh';
+
+    if (action === 'SUPER' && (this.discover?.super_likes_left ?? 0) <= 0) {
+      this.showToast(zh ? '今日超級喜歡已達上限（3 次）' : 'Daily Super Like limit reached (3/day).', 'warn');
+      card.classList.add('swipe-transition');
+      card.style.transform = '';
+      this.resetCardStamps();
+      return;
+    }
+
+    this.isAnimatingSwipe = true;
+    card.classList.add('swipe-transition');
+    this.resetCardStamps();
+
+    const nextCard = document.getElementById('next-swipe-card');
+    if (nextCard) {
+      nextCard.classList.add('swipe-transition');
+      nextCard.style.transform = 'scale(1) translateY(0)';
+      nextCard.style.opacity = '1';
+    }
+
+    if (action === 'LIKE') {
+      const s = document.getElementById('stamp-like');
+      if (s) s.style.opacity = '1';
+      card.style.transform = 'translate(540px, -24px) rotate(22deg)';
+      card.style.opacity = '0';
+    } else if (action === 'PASS') {
+      const s = document.getElementById('stamp-pass');
+      if (s) s.style.opacity = '1';
+      card.style.transform = 'translate(-540px, -24px) rotate(-22deg)';
+      card.style.opacity = '0';
+    } else if (action === 'SUPER') {
+      const s = document.getElementById('stamp-super');
+      if (s) s.style.opacity = '1';
+      card.style.transform = 'translate(0px, -600px) scale(0.95)';
+      card.style.opacity = '0';
+    }
+
+    setTimeout(() => {
+      this.swipe(targetId, action);
+    }, 240);
+  },
+
+  resetCardStamps() {
+    ['stamp-like', 'stamp-pass', 'stamp-super'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.style.opacity = '0';
+    });
+    const card = document.getElementById('active-swipe-card');
+    if (card) card.style.borderColor = '#E5E2DC';
+  },
+
+  bindSwipeCard() {
+    const card = document.getElementById('active-swipe-card');
+    if (!card) return;
+
+    let startX = 0, startY = 0, dx = 0, dy = 0, dragging = false;
+    const stampLike = document.getElementById('stamp-like');
+    const stampPass = document.getElementById('stamp-pass');
+    const stampSuper = document.getElementById('stamp-super');
+
+    const onDown = (e) => {
+      if (this.isAnimatingSwipe) return;
+      if (e.target.closest('button, input, textarea, select, a')) return;
+      dragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      dx = 0;
+      dy = 0;
+      card.classList.remove('swipe-transition');
+      try { card.setPointerCapture(e.pointerId); } catch (_) {}
+    };
+
+    const onMove = (e) => {
+      if (!dragging) return;
+      dx = e.clientX - startX;
+      dy = e.clientY - startY;
+      const rot = dx * 0.055;
+      card.style.transform = `translate(${dx}px, ${dy}px) rotate(${rot}deg)`;
+
+      const upDominant = dy < -20 && Math.abs(dy) > Math.abs(dx) * 1.05;
+      if (upDominant) {
+        if (stampSuper) stampSuper.style.opacity = String(Math.min(1, (-dy - 20) / 75));
+        if (stampLike) stampLike.style.opacity = '0';
+        if (stampPass) stampPass.style.opacity = '0';
+        card.style.borderColor = '#D97706';
+      } else if (dx > 20) {
+        if (stampLike) stampLike.style.opacity = String(Math.min(1, (dx - 20) / 75));
+        if (stampPass) stampPass.style.opacity = '0';
+        if (stampSuper) stampSuper.style.opacity = '0';
+        card.style.borderColor = '#2E6F5E';
+      } else if (dx < -20) {
+        if (stampPass) stampPass.style.opacity = String(Math.min(1, (-dx - 20) / 75));
+        if (stampLike) stampLike.style.opacity = '0';
+        if (stampSuper) stampSuper.style.opacity = '0';
+        card.style.borderColor = '#D9534F';
+      } else {
+        this.resetCardStamps();
+      }
+    };
+
+    const onUp = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      try { card.releasePointerCapture(e.pointerId); } catch (_) {}
+
+      const upSwipe = dy < -95 && Math.abs(dy) > Math.abs(dx) * 1.05;
+      if (upSwipe) {
+        this.triggerSwipeAnim('SUPER');
+      } else if (dx > 95) {
+        this.triggerSwipeAnim('LIKE');
+      } else if (dx < -95) {
+        this.triggerSwipeAnim('PASS');
+      } else {
+        card.classList.add('swipe-transition');
+        card.style.transform = '';
+        this.resetCardStamps();
+      }
+    };
+
+    card.addEventListener('pointerdown', onDown);
+    card.addEventListener('pointermove', onMove);
+    card.addEventListener('pointerup', onUp);
+    card.addEventListener('pointercancel', onUp);
+  },
+
+  async swipe(targetId, action) {
+    const target = this.discover?.candidates?.find(c => c.user_id === targetId);
+    try {
+      const res = await this.api('/api/swipes', {
+        method: 'POST',
+        body: { target_id: targetId, action }
+      });
+
+      if (this.discover) {
+        this.discover.candidates = this.discover.candidates.filter(c => c.user_id !== targetId);
+        this.discover.remaining = this.discover.candidates.length;
+        if (action === 'SUPER') {
+          this.discover.super_likes_left = Math.max(0, (this.discover.super_likes_left ?? 1) - 1);
+        }
+      }
+
+      this.isAnimatingSwipe = false;
+
+      if (res.matched && res.match) {
+        this.selectedMatchId = res.match.match_id;
+        await this.loadMatches(true);
+        this.renderChrome();
+        this.renderDiscover(document.getElementById('main-content'));
+        this.openMatchModal(res.match);
+      } else {
+        if (action === 'SUPER' && target) {
+          this.showToast(this.lang === 'zh' ? `★ 已送出超級喜歡給 ${target.first_name}` : `★ Super Liked ${target.first_name}`, 'info');
+        } else if (action === 'LIKE' && target) {
+          this.showToast(this.lang === 'zh' ? `♥ 已喜歡 ${target.first_name}` : `♥ Liked ${target.first_name}`, 'info');
+        }
+        this.renderChrome();
+        this.renderDiscover(document.getElementById('main-content'));
+      }
+    } catch (err) {
+      this.isAnimatingSwipe = false;
+      if (!err.handled) {
+        this.showToast(err.message, 'error');
+        await this.loadDiscover();
+      }
+    }
+  },
+
+  openMatchModal(match) {
+    const t = this.t();
+    const modal = document.getElementById('match-modal');
+    modal.classList.remove('hidden');
+    modal.innerHTML = `
+      <div class="pop-in bg-white border border-[#E5E2DC] rounded-3xl shadow-2xl w-full max-w-sm p-6 text-center">
+        <div class="w-20 h-20 mx-auto mb-4 rounded-full overflow-hidden shadow-md ring-4 ring-[#2E6F5E]/20">
+          ${this.avatarBlock(match.partner, 'h-20', true)}
+        </div>
+        <h2 class="text-2xl font-extrabold text-[#2E6F5E] mb-1">${esc(t.matchPopupTitle)}</h2>
+        <p class="text-sm font-bold text-[#1E293B] mb-2">${esc(match.partner.first_name)}, ${esc(match.partner.age)}</p>
+        <p class="text-xs text-[#64748B] mb-5">${esc(t.matchPopupDesc)}</p>
+        <div class="space-y-2">
+          <button onclick="app.goToMatchedChat(${match.match_id})" class="w-full py-2.5 rounded-xl bg-[#2E6F5E] hover:opacity-95 text-white text-sm font-bold">${esc(t.sendMsgNow)}</button>
+          <button onclick="app.closeMatchModal()" class="w-full py-2.5 rounded-xl border border-[#E5E2DC] bg-white hover:bg-[#F2F0EC] text-[#64748B] text-xs font-bold">${esc(t.keepSwiping)}</button>
+        </div>
+      </div>
+    `;
+  },
+
+  closeMatchModal() {
+    document.getElementById('match-modal').classList.add('hidden');
+  },
+
+  goToMatchedChat(matchId) {
+    this.closeMatchModal();
+    this.selectedMatchId = matchId;
+    this.setTab('matches');
+  },
+
+  updateCountdowns() {
+    if (!this.user || this.user.role === 'ADMIN') return;
+    const now = Date.now();
+    let expiredAny = false;
+    document.querySelectorAll('[data-expire-ts]').forEach(el => {
+      const ts = Number(el.getAttribute('data-expire-ts'));
+      const diff = ts - now;
+      if (diff <= 0) {
+        el.textContent = '00:00:00';
+        expiredAny = true;
+      } else {
+        el.textContent = fmtCountdown(diff);
+      }
+    });
+    if (expiredAny && now - this.lastExpireCheckAt > 5000) {
+      this.lastExpireCheckAt = now;
+      this.loadMatches(true);
+    }
+  },
+
+  // -----------------------------------------------------------------------
+  // Views Dispatcher
+  // -----------------------------------------------------------------------
+  render() {
+    const main = document.getElementById('main-content');
+    if (!this.user) return;
+    if (this.currentTab === 'admin' && this.user.role === 'ADMIN') {
+      this.renderAdmin(main);
+    } else if (this.currentTab === 'matches') {
+      this.renderMatches(main);
+    } else if (this.currentTab === 'profile') {
+      this.renderProfile(main);
+    } else {
+      this.renderDiscover(main);
+    }
+  },
+
+  avatarBlock(person, sizeClass = 'h-64', compact = false) {
+    const idx = (person?.user_id || 0) % AVATAR_GRADIENTS.length;
+    const grad = AVATAR_GRADIENTS[idx];
+    const letter = (person?.first_name || '?')[0].toUpperCase();
+    const circle = compact ? 'w-12 h-12 text-xl' : 'w-24 h-24 text-4xl';
+    return `
+      <div class="w-full ${sizeClass} bg-gradient-to-br ${grad} flex items-center justify-center text-white select-none relative overflow-hidden">
+        <div class="${circle} rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center font-extrabold border border-white/30 shadow-inner">
+          ${esc(letter)}
+        </div>
+        ${compact ? '' : `<div class="absolute top-3 right-3 text-[10px] font-bold bg-black/25 backdrop-blur-sm px-2 py-0.5 rounded-full">18+ ✓</div>`}
+      </div>
+    `;
+  },
+
+  buildCardBody(cand) {
+    const t = this.t();
+    const zh = this.lang === 'zh';
+    const targetTags = (cand.tags || []).map(tag => zh ? tag.TagNameZH : tag.TagName).filter(Boolean);
+    const cityObj = CITY_COORDS.find(c => c.key === cand.city);
+    const cityLabel = cityObj ? (zh ? cityObj.zh : cityObj.key) : cand.city;
+
+    return `
+      ${this.avatarBlock(cand, 'h-64')}
+      <div class="p-5 bg-white">
+        <div class="flex items-start justify-between gap-2 mb-1">
+          <div>
+            <h2 class="text-2xl font-extrabold text-[#1E293B] leading-tight">${esc(cand.first_name)}, ${esc(cand.age)}</h2>
+            <p class="text-xs text-[#64748B] mt-0.5">~${esc(cand.distance_km)} ${esc(t.kmAway)} • ${esc(cityLabel)}</p>
+          </div>
+          <span class="shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#E8F3EF] text-[#2E6F5E]">${esc(t.intentLabels[cand.intent] || cand.intent)}</span>
+        </div>
+
+        ${cand.shared_interests > 0 ? `<div class="mt-2"><span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#F2F0EC] text-[#1E293B]">${esc(cand.shared_interests)} ${esc(t.shared)}</span></div>` : ''}
+
+        <p class="text-sm text-[#1E293B] leading-relaxed mt-3 mb-3">${esc(cand.bio || '')}</p>
+
+        <div class="flex flex-wrap gap-1.5 mb-3">
+          ${targetTags.map(name => `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-md border border-[#E5E2DC] bg-[#FAF9F6] text-[#64748B]">#${esc(name)}</span>`).join('')}
+        </div>
+
+        <div class="pt-3 border-t border-[#E5E2DC] flex items-center justify-end gap-3 text-[11px] font-semibold text-[#64748B]">
+          <button type="button" onclick="app.openReportModal(${cand.user_id})" class="hover:text-[#D9534F]">${esc(t.report)}</button>
+          <button type="button" onclick="app.blockUser(${cand.user_id})" class="hover:text-[#D9534F]">${esc(t.block)}</button>
+        </div>
+      </div>
+    `;
+  },
+
+  renderDiscover(container) {
+    const t = this.t();
+
+    if (!this.discover && this.loadingDiscover) {
+      container.innerHTML = `
+        <div class="max-w-sm mx-auto bg-white border border-[#E5E2DC] rounded-3xl p-8 text-center shadow-sm mt-6 text-xs font-semibold text-[#64748B]">
+          ${esc(t.loading)}
+        </div>
+      `;
+      return;
+    }
+
+    const candidates = this.discover?.candidates || [];
+    const supersLeft = this.discover?.super_likes_left ?? 0;
+    const dailyCap = this.discover?.daily_cap ?? 30;
+
+    if (candidates.length === 0) {
+      container.innerHTML = `
+        <div class="max-w-sm mx-auto bg-white border border-[#E5E2DC] rounded-3xl p-8 text-center shadow-sm mt-6">
+          <div class="text-3xl mb-2">☕</div>
+          <h2 class="font-extrabold text-base mb-1">${esc(t.noCards)}</h2>
+          <p class="text-xs text-[#64748B] mb-5">${esc(t.noCardsHint)}</p>
+          <button onclick="app.setTab('profile')" class="px-5 py-2.5 rounded-xl bg-[#2E6F5E] text-white text-xs font-bold">${esc(t.profile)}</button>
+        </div>
+      `;
+      return;
+    }
+
+    const topCand = candidates[0];
+    const nextCand = candidates[1] || null;
+
+    container.innerHTML = `
+      <div class="max-w-sm mx-auto">
+        <div class="mb-3 flex items-center justify-between text-xs text-[#64748B] font-semibold px-1">
+          <span>${esc(t.cardsLeft)}: <strong class="text-[#1E293B]">${candidates.length} / ${dailyCap}</strong></span>
+          <span>${esc(t.superLeft)}: <strong class="text-[#D97706]">${supersLeft} / 3</strong></span>
+        </div>
+
+        <!-- Stacked Card Deck -->
+        <div class="relative w-full min-h-[470px]">
+          ${nextCand ? `
+            <div id="next-swipe-card" class="absolute inset-0 bg-white border border-[#E5E2DC] rounded-3xl shadow-sm overflow-hidden pointer-events-none" style="transform: scale(0.95) translateY(12px); opacity: 0.85;">
+              ${this.buildCardBody(nextCand)}
+            </div>
+          ` : ''}
+
+          <div id="active-swipe-card" data-target-id="${topCand.user_id}" class="swipe-card relative z-10 bg-white border-2 border-[#E5E2DC] rounded-3xl shadow-md overflow-hidden">
+            <div id="stamp-like" class="stamp stamp-like">${esc(t.stampLike)} ♥</div>
+            <div id="stamp-pass" class="stamp stamp-pass">✕ ${esc(t.stampPass)}</div>
+            <div id="stamp-super" class="stamp stamp-super">★ ${esc(t.stampSuper)}</div>
+            ${this.buildCardBody(topCand)}
+          </div>
+        </div>
+
+        <!-- Action Buttons (mirror Left / Up / Right gestures) -->
+        <div class="mt-5 flex items-center justify-center gap-4">
+          <button onclick="app.triggerSwipeAnim('PASS')" aria-label="${esc(t.pass)}" class="w-14 h-14 rounded-full border border-[#E5E2DC] bg-white shadow-sm hover:bg-[#FBECEB] hover:border-[#F3C6C4] text-[#D9534F] text-2xl font-bold flex items-center justify-center transition active:scale-95">
+            ✕
+          </button>
+          <button onclick="app.triggerSwipeAnim('SUPER')" aria-label="${esc(t.super)}" class="w-12 h-12 rounded-full border border-amber-300 bg-amber-50 shadow-sm hover:bg-amber-100 text-amber-600 text-xl font-bold flex items-center justify-center transition active:scale-95">
+            ★
+          </button>
+          <button onclick="app.triggerSwipeAnim('LIKE')" aria-label="${esc(t.like)}" class="w-14 h-14 rounded-full bg-[#2E6F5E] shadow-md hover:opacity-95 text-white text-2xl font-bold flex items-center justify-center transition active:scale-95">
+            ♥
+          </button>
+        </div>
+
+        <p class="mt-3 text-center text-[11px] font-medium text-[#64748B]">${esc(t.swipeHint)}</p>
+      </div>
+    `;
+
+    this.bindSwipeCard();
+  },
+
+  // -----------------------------------------------------------------------
+  // Matches & Chat (GET /api/matches, GET/POST /api/matches/{id}/messages)
+  // -----------------------------------------------------------------------
+  async loadMatches(silent = false) {
+    if (!this.user || this.user.role === 'ADMIN') return;
+    if (!silent) this.loadingMatches = true;
+    try {
+      const list = await this.api('/api/matches');
+      const snap = JSON.stringify(list.map(m => [m.match_id, m.status]));
+      const listChanged = snap !== this.lastMatchSnapshot;
+      this.lastMatchSnapshot = snap;
+      this.matches = list;
+
+      if (list.length > 0 && (!this.selectedMatchId || !list.some(m => m.match_id === this.selectedMatchId))) {
+        this.selectedMatchId = list[0].match_id;
+      } else if (list.length === 0) {
+        this.selectedMatchId = null;
+      }
+
+      if (listChanged || !silent) this.renderChrome();
+
+      if (this.selectedMatchId) {
+        await this.loadMessages(this.selectedMatchId, silent);
+      }
+
+      if (this.currentTab === 'matches') {
+        if (!silent || !document.getElementById('chat-messages')) {
+          this.renderMatches(document.getElementById('main-content'));
+        } else if (listChanged) {
+          this.patchMatchesUI();
+        }
+      }
+    } catch (err) {
+      if (!silent && !err.handled) this.showToast(err.message, 'error');
+    } finally {
+      this.loadingMatches = false;
+    }
+  },
+
+  async loadMessages(matchId, silent = false) {
+    try {
+      const data = await this.api(`/api/matches/${matchId}/messages`);
+      this.messagesByMatch[matchId] = data.messages || [];
+      const m = this.matches.find(x => x.match_id === matchId);
+      if (m) m.status = data.status;
+
+      const msgSnap = `${matchId}:${data.status}:${(data.messages || []).length}:${data.messages?.at(-1)?.message_id || ''}`;
+      if (silent && msgSnap === this.lastMsgSnapshot) return;
+      this.lastMsgSnapshot = msgSnap;
+
+      if (this.currentTab === 'matches' && this.selectedMatchId === matchId) {
+        if (silent && document.getElementById('chat-messages')) {
+          this.patchMatchesUI();
+        } else {
+          this.renderMatches(document.getElementById('main-content'));
+        }
+      }
+    } catch (err) {
+      if (!silent && !err.handled) this.showToast(err.message, 'error');
+    }
+  },
+
+  selectMatch(matchId) {
+    this.selectedMatchId = matchId;
+    this.lastMsgSnapshot = '';
+    this.renderMatches(document.getElementById('main-content'));
+    this.loadMessages(matchId, false);
+  },
+
+  buildMatchListHtml(activeMatchId) {
+    const statusBadge = st => {
+      if (st === 'ACTIVE') return 'bg-[#E8F3EF] text-[#2E6F5E]';
+      if (st === 'PENDING') return 'bg-amber-50 text-amber-800 border border-amber-200';
+      return 'bg-[#FBECEB] text-[#D9534F]';
+    };
+
+    return this.matches.map(m => {
+      const isSel = m.match_id === activeMatchId;
+      const expTs = new Date(m.expire_time).getTime();
+      return `
+        <button onclick="app.selectMatch(${m.match_id})" class="w-full text-left p-3 rounded-2xl border flex items-center gap-3 transition ${isSel ? 'bg-[#F2F0EC] border-[#1E293B]/20' : 'bg-white border-[#E5E2DC] hover:bg-[#FAF9F6]'}">
+          <div class="w-10 h-10 rounded-full overflow-hidden shrink-0">${this.avatarBlock(m.partner, 'h-10', true)}</div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-bold text-sm text-[#1E293B] truncate">${esc(m.partner?.first_name || '')}</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${statusBadge(m.status)}">${esc(m.status)}</span>
+            </div>
+            ${m.status === 'PENDING'
+              ? `<div class="text-[11px] font-semibold text-amber-700 mt-0.5">⏱ <span data-expire-ts="${expTs}">${fmtCountdown(expTs - Date.now())}</span></div>`
+              : `<div class="text-[11px] text-[#64748B] truncate mt-0.5">${m.status === 'ACTIVE' ? (this.lang === 'zh' ? '永久配對' : 'Open chat') : ''}</div>`}
+          </div>
+        </button>
+      `;
+    }).join('');
+  },
+
+  buildMsgsHtml(msgs) {
+    const t = this.t();
+    const uid = this.user.user_id;
+    if (!msgs || msgs.length === 0) {
+      return `<div class="text-xs text-[#64748B] text-center py-12 px-4">${esc(t.sayHi)}</div>`;
+    }
+    return msgs.map(msg => {
+      const mine = msg.sender_id === uid;
+      return `
+        <div class="flex ${mine ? 'justify-end' : 'justify-start'}">
+          <div class="max-w-[78%] px-3.5 py-2 rounded-2xl text-sm ${mine ? 'bg-[#2E6F5E] text-white' : 'bg-[#F2F0EC] text-[#1E293B]'}">
+            <div>${esc(msg.content)}</div>
+            <div class="text-[10px] mt-1 ${mine ? 'text-white/75' : 'text-[#64748B]'}">${esc(timeShort(msg.sent_time))}</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  },
+
+  patchMatchesUI() {
+    const t = this.t();
+    const activeMatch = this.matches.find(m => m.match_id === this.selectedMatchId);
+    if (!activeMatch) {
+      this.renderMatches(document.getElementById('main-content'));
+      return;
+    }
+    const locked = activeMatch.status === 'EXPIRED' || activeMatch.status === 'CANCELLED';
+    const listEl = document.getElementById('match-list-items');
+    if (listEl) listEl.innerHTML = this.buildMatchListHtml(activeMatch.match_id);
+
+    const banner = document.getElementById('chat-status-banner');
+    if (banner) {
+      banner.className = `px-4 py-2 text-xs font-semibold ${activeMatch.status === 'ACTIVE' ? 'bg-[#E8F3EF] text-[#2E6F5E]' : activeMatch.status === 'PENDING' ? 'bg-amber-50 text-amber-800' : 'bg-[#FBECEB] text-[#D9534F]'}`;
+      banner.textContent = activeMatch.status === 'ACTIVE' ? t.activeNote : activeMatch.status === 'PENDING' ? t.pendingNote : activeMatch.status === 'CANCELLED' ? t.cancelledLock : t.expiredLock;
+    }
+
+    const inputEl = document.getElementById('chat-input');
+    const sendBtn = document.getElementById('chat-send-btn');
+    if (inputEl) {
+      inputEl.disabled = locked;
+      inputEl.placeholder = locked ? (activeMatch.status === 'CANCELLED' ? t.cancelledLock : t.expiredLock) : t.chatPlaceholder;
+    }
+    if (sendBtn) sendBtn.disabled = locked || this.isSendingMsg;
+
+    const statusSub = document.getElementById('chat-header-status');
+    if (statusSub) statusSub.textContent = activeMatch.status;
+
+    const box = document.getElementById('chat-messages');
+    if (box) {
+      const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+      box.innerHTML = this.buildMsgsHtml(this.messagesByMatch[activeMatch.match_id]);
+      if (nearBottom) box.scrollTop = box.scrollHeight;
+    }
+  },
+
+  renderMatches(container) {
+    const t = this.t();
+
+    if (this.matches.length === 0) {
+      container.innerHTML = `
+        <div class="max-w-md mx-auto bg-white border border-[#E5E2DC] rounded-3xl p-8 text-center shadow-sm mt-6">
+          <div class="text-3xl mb-2">💬</div>
+          <h2 class="font-extrabold text-base mb-1">${esc(t.matchesTitle)}</h2>
+          <p class="text-xs text-[#64748B] mb-5">${esc(this.loadingMatches ? t.loading : t.noMatches)}</p>
+          <button onclick="app.setTab('discover')" class="px-5 py-2.5 rounded-xl bg-[#2E6F5E] text-white text-xs font-bold">${esc(t.discover)}</button>
+        </div>
+      `;
+      return;
+    }
+
+    if (!this.selectedMatchId || !this.matches.some(m => m.match_id === this.selectedMatchId)) {
+      this.selectedMatchId = this.matches[0].match_id;
+    }
+    const activeMatch = this.matches.find(m => m.match_id === this.selectedMatchId);
+    const partner = activeMatch.partner;
+    const msgs = this.messagesByMatch[activeMatch.match_id] || [];
+    const locked = activeMatch.status === 'EXPIRED' || activeMatch.status === 'CANCELLED';
+
+    container.innerHTML = `
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="bg-white border border-[#E5E2DC] rounded-3xl p-4 h-fit">
+          <h2 class="font-extrabold text-sm mb-3">${esc(t.matchesTitle)} (${this.matches.length})</h2>
+          <div id="match-list-items" class="space-y-2">${this.buildMatchListHtml(activeMatch.match_id)}</div>
+        </div>
+
+        <div class="md:col-span-2 bg-white border border-[#E5E2DC] rounded-3xl flex flex-col overflow-hidden min-h-[460px]">
+          <div class="p-4 border-b border-[#E5E2DC] flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-full overflow-hidden shrink-0">${this.avatarBlock(partner, 'h-10', true)}</div>
+              <div>
+                <div class="font-extrabold text-base leading-tight">${esc(partner?.first_name || '')}, ${esc(partner?.age || '')}</div>
+                <div id="chat-header-status" class="text-[11px] font-semibold text-[#64748B]">${esc(activeMatch.status)}</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              ${!locked ? `<button onclick="app.unmatch(${activeMatch.match_id})" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-[#E5E2DC] hover:bg-[#F2F0EC]">${esc(t.unmatch)}</button>` : ''}
+              <button onclick="app.openReportModal(${partner.user_id})" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-[#E5E2DC] hover:bg-[#FBECEB] hover:text-[#D9534F]">${esc(t.report)}</button>
+              <button onclick="app.blockUser(${partner.user_id})" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-[#F3C6C4] text-[#D9534F] hover:bg-[#FBECEB]">${esc(t.block)}</button>
+            </div>
+          </div>
+
+          <div id="chat-status-banner" class="px-4 py-2 text-xs font-semibold ${activeMatch.status === 'ACTIVE' ? 'bg-[#E8F3EF] text-[#2E6F5E]' : activeMatch.status === 'PENDING' ? 'bg-amber-50 text-amber-800' : 'bg-[#FBECEB] text-[#D9534F]'}">
+            ${esc(activeMatch.status === 'ACTIVE' ? t.activeNote : activeMatch.status === 'PENDING' ? t.pendingNote : activeMatch.status === 'CANCELLED' ? t.cancelledLock : t.expiredLock)}
+          </div>
+
+          <div id="chat-messages" class="flex-1 p-4 space-y-2.5 overflow-y-auto max-h-[340px]">${this.buildMsgsHtml(msgs)}</div>
+
+          <form onsubmit="app.sendMessage(event)" class="p-3 border-t border-[#E5E2DC] flex gap-2">
+            <input id="chat-input" name="content" ${locked ? 'disabled' : 'required'} maxlength="1000" placeholder="${esc(locked ? (activeMatch.status === 'CANCELLED' ? t.cancelledLock : t.expiredLock) : t.chatPlaceholder)}" class="flex-1 border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm disabled:bg-[#F2F0EC]" />
+            <button id="chat-send-btn" type="submit" ${locked || this.isSendingMsg ? 'disabled' : ''} class="px-4 py-2 rounded-xl bg-[#2E6F5E] text-white text-sm font-bold disabled:opacity-40">${esc(t.send)}</button>
+          </form>
+        </div>
+      </div>
+    `;
+
+    const box = document.getElementById('chat-messages');
+    if (box) box.scrollTop = box.scrollHeight;
+  },
+
+  async sendMessage(e) {
+    e.preventDefault();
+    if (this.isSendingMsg) return;
+    const match = this.matches.find(m => m.match_id === this.selectedMatchId);
+    if (!match || match.status === 'EXPIRED' || match.status === 'CANCELLED') {
+      this.showToast(this.t().expiredLock, 'error');
+      this.loadMatches(false);
+      return;
+    }
+
+    const inputEl = document.getElementById('chat-input');
+    const content = String(inputEl?.value || '').trim();
+    if (!content) return;
+
+    this.isSendingMsg = true;
+    const sendBtn = document.getElementById('chat-send-btn');
+    if (sendBtn) sendBtn.disabled = true;
+
+    try {
+      const prevStatus = match.status;
+      const res = await this.api(`/api/matches/${match.match_id}/messages`, {
+        method: 'POST',
+        body: { content }
+      });
+
+      if (inputEl) inputEl.value = '';
+      if (!this.messagesByMatch[match.match_id]) this.messagesByMatch[match.match_id] = [];
+      this.messagesByMatch[match.match_id].push({
+        message_id: res.message_id,
+        sender_id: res.sender_id,
+        content: res.content,
+        sent_time: res.sent_time
+      });
+      match.status = res.match_status;
+      this.lastMsgSnapshot = `${match.match_id}:${res.match_status}:${this.messagesByMatch[match.match_id].length}:${res.message_id}`;
+
+      if (prevStatus === 'PENDING' && res.match_status === 'ACTIVE') {
+        this.showToast(this.lang === 'zh' ? '對話已永久開啟！' : 'Chat unlocked — no time limit!', 'success');
+      }
+
+      this.renderChrome();
+      this.patchMatchesUI();
+      const box = document.getElementById('chat-messages');
+      if (box) box.scrollTop = box.scrollHeight;
+    } catch (err) {
+      if (!err.handled) {
+        this.showToast(err.message, 'error');
+        await this.loadMatches(false);
+      }
+    } finally {
+      this.isSendingMsg = false;
+      const btn = document.getElementById('chat-send-btn');
+      if (btn) btn.disabled = false;
+    }
+  },
+
+  async unmatch(matchId) {
+    try {
+      await this.api(`/api/matches/${matchId}/unmatch`, { method: 'POST' });
+      this.showToast(this.lang === 'zh' ? '已解除配對' : 'Unmatched.', 'info');
+      await this.loadMatches(false);
+    } catch (err) {
+      if (!err.handled) this.showToast(err.message, 'error');
+    }
+  },
+
+  // -----------------------------------------------------------------------
+  // Profile (PUT /api/me)
+  // -----------------------------------------------------------------------
+  toggleInterest(tagId) {
+    if (this.draftTagIds.has(tagId)) this.draftTagIds.delete(tagId);
+    else this.draftTagIds.add(tagId);
+
+    const btn = document.querySelector(`[data-tag-btn="${tagId}"]`);
+    if (btn) {
+      const sel = this.draftTagIds.has(tagId);
+      btn.className = `text-xs font-semibold px-3 py-1.5 rounded-full border transition ${sel ? 'bg-[#2E6F5E] text-white border-[#2E6F5E]' : 'bg-white text-[#64748B] border-[#E5E2DC] hover:bg-[#F2F0EC]'}`;
+    }
+  },
+
+  saveProfileFromBtn(goDiscover) {
+    const form = document.getElementById('profile-form');
+    if (!form) return;
+    if (!form.reportValidity()) return;
+    this.saveProfile(null, goDiscover, form);
+  },
+
+  async saveProfile(e, goDiscover = false, formEl = null) {
+    if (e) e.preventDefault();
+    const form = formEl || e.target;
+    const fd = new FormData(form);
+    const minAge = Math.max(18, Math.min(99, Number(fd.get('minAge') || 18)));
+    const maxAge = Math.max(minAge, Math.min(99, Number(fd.get('maxAge') || 45)));
+    const maxDistance = Math.max(5, Math.min(1000, Number(fd.get('maxDistance') || 400)));
+
+    try {
+      const updated = await this.api('/api/me', {
+        method: 'PUT',
+        body: {
+          bio: String(fd.get('bio') || '').trim(),
+          city: String(fd.get('city') || this.user.city),
+          intent: String(fd.get('intent') || this.user.intent),
+          min_age: minAge,
+          max_age: maxAge,
+          max_distance: maxDistance,
+          preferred_gender: String(fd.get('prefGender') || 'ALL'),
+          interest_tag_ids: Array.from(this.draftTagIds)
+        }
+      });
+      this.user = updated;
+      this.draftTagIds = new Set(updated.interest_tag_ids || []);
+      this.discover = null; // Force fresh recommendations with updated preferences
+      this.justRegistered = false;
+      this.showToast(this.lang === 'zh' ? '已儲存個人檔案' : 'Profile saved.', 'success');
+      if (goDiscover) this.setTab('discover');
+      else this.renderProfile(document.getElementById('main-content'));
+    } catch (err) {
+      if (!err.handled) this.showToast(err.message, 'error');
+    }
+  },
+
+  renderProfile(container) {
+    const t = this.t();
+    const zh = this.lang === 'zh';
+    const u = this.user;
+
+    const tagsHtml = this.tags.map(tag => {
+      const sel = this.draftTagIds.has(tag.TagID);
+      return `<button type="button" data-tag-btn="${tag.TagID}" onclick="app.toggleInterest(${tag.TagID})" class="text-xs font-semibold px-3 py-1.5 rounded-full border transition ${sel ? 'bg-[#2E6F5E] text-white border-[#2E6F5E]' : 'bg-white text-[#64748B] border-[#E5E2DC] hover:bg-[#F2F0EC]'}">${esc(zh ? tag.TagNameZH : tag.TagName)}</button>`;
+    }).join('');
+
+    container.innerHTML = `
+      <div class="max-w-2xl mx-auto space-y-4">
+        ${this.justRegistered ? `
+          <div class="bg-[#E8F3EF] border border-[#2E6F5E]/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="font-extrabold text-sm text-[#2E6F5E]">${esc(t.welcomeTitle)}</div>
+              <div class="text-xs text-[#1E293B]">${esc(t.welcomeDesc)}</div>
+            </div>
+            <button type="button" onclick="app.saveProfileFromBtn(true)" class="px-4 py-2 rounded-xl bg-[#2E6F5E] text-white text-xs font-bold">${esc(t.goDiscover)}</button>
+          </div>
+        ` : ''}
+
+        <div class="bg-white border border-[#E5E2DC] rounded-3xl p-6 shadow-sm">
+          <div class="flex items-center gap-4 mb-5">
+            <div class="w-16 h-16 rounded-2xl overflow-hidden shrink-0">${this.avatarBlock(u, 'h-16', true)}</div>
+            <div>
+              <h2 class="text-xl font-extrabold">${esc(u.first_name)}, ${esc(u.age)}</h2>
+              <p class="text-xs text-[#64748B]">18+ Verified ✓</p>
+            </div>
+          </div>
+
+          <div class="mb-5">
+            <label class="block text-xs font-bold text-[#64748B] mb-2">${esc(t.interests)}</label>
+            <div class="flex flex-wrap gap-2">${tagsHtml}</div>
+          </div>
+
+          <form id="profile-form" onsubmit="app.saveProfile(event, false)" class="space-y-4">
+            <div>
+              <label class="block text-xs font-bold text-[#64748B] mb-1">${esc(t.bio)}</label>
+              <textarea name="bio" rows="3" maxlength="500" placeholder="${zh ? '寫幾句自我介紹吧...' : 'Write a short intro about yourself...'}" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm">${esc(u.bio)}</textarea>
+            </div>
+
+            <div class="pt-3 border-t border-[#E5E2DC]">
+              <h3 class="font-extrabold text-sm mb-3">${esc(t.prefs)}</h3>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.city)}</label>
+                  <select name="city" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm bg-white">
+                    ${CITY_COORDS.map(c => `<option value="${esc(c.key)}" ${c.key === u.city ? 'selected' : ''}>${esc(zh ? c.zh : c.key)}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.intent)}</label>
+                  <select name="intent" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm bg-white">
+                    ${Object.keys(t.intentLabels).map(k => `<option value="${k}" ${k === u.intent ? 'selected' : ''}>${esc(t.intentLabels[k])}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.prefGender)}</label>
+                  <select name="prefGender" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm bg-white">
+                    <option value="ALL" ${u.preferred_gender === 'ALL' ? 'selected' : ''}>${esc(t.all)}</option>
+                    <option value="M" ${u.preferred_gender === 'M' ? 'selected' : ''}>${esc(t.male)}</option>
+                    <option value="F" ${u.preferred_gender === 'F' ? 'selected' : ''}>${esc(t.female)}</option>
+                    <option value="OTHER" ${u.preferred_gender === 'OTHER' ? 'selected' : ''}>${esc(t.other)}</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.maxDist)}</label>
+                  <input name="maxDistance" type="number" min="5" max="1000" value="${esc(u.max_distance)}" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.minAge)}</label>
+                  <input name="minAge" type="number" min="18" max="99" value="${esc(u.min_age)}" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.maxAge)}</label>
+                  <input name="maxAge" type="number" min="18" max="99" value="${esc(u.max_age)}" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm" />
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-2 pt-2">
+              <button type="submit" class="px-4 py-2.5 rounded-xl bg-[#1E293B] text-white text-xs font-bold">${esc(t.saveProfile)}</button>
+              <button type="button" onclick="app.saveProfileFromBtn(true)" class="px-4 py-2.5 rounded-xl bg-[#2E6F5E] text-white text-xs font-bold">${esc(t.saveAndGo)}</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+  },
+
+  // -----------------------------------------------------------------------
+  // Safety: Report & Block (POST /api/reports, POST /api/blocks)
+  // -----------------------------------------------------------------------
+  findPersonName(targetId) {
+    const c = this.discover?.candidates?.find(x => x.user_id === targetId);
+    if (c) return c.first_name;
+    const m = this.matches.find(x => x.partner?.user_id === targetId);
+    if (m) return m.partner.first_name;
+    return '';
+  },
+
+  openReportModal(targetId) {
+    this.reportTargetId = targetId;
+    const t = this.t();
+    const name = this.findPersonName(targetId);
+    const modal = document.getElementById('report-modal');
+    modal.classList.remove('hidden');
+    modal.innerHTML = `
+      <div class="pop-in bg-white border border-[#E5E2DC] rounded-2xl shadow-xl w-full max-w-md p-5">
+        <h3 class="font-extrabold text-base mb-1">${esc(t.modalReportTitle)}${name ? ': ' + esc(name) : ''}</h3>
+        <form onsubmit="app.submitReport(event)" class="space-y-3 mt-3">
+          <textarea name="reason" rows="3" required minlength="3" maxlength="500" placeholder="${esc(t.modalReportPlaceholder)}" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm"></textarea>
+          <div class="flex justify-end gap-2">
+            <button type="button" onclick="app.closeReportModal()" class="px-3.5 py-2 rounded-xl border border-[#E5E2DC] text-xs font-bold">${esc(t.cancel)}</button>
+            <button type="submit" class="px-3.5 py-2 rounded-xl bg-[#D9534F] text-white text-xs font-bold">${esc(t.submitReport)}</button>
+          </div>
+        </form>
+      </div>
+    `;
+  },
+
+  closeReportModal() {
+    document.getElementById('report-modal').classList.add('hidden');
+    this.reportTargetId = null;
+  },
+
+  async submitReport(e) {
+    e.preventDefault();
+    const reason = String(new FormData(e.target).get('reason') || '').trim();
+    if (!reason || !this.reportTargetId) return;
+    try {
+      await this.api('/api/reports', {
+        method: 'POST',
+        body: { reported_id: this.reportTargetId, reason }
+      });
+      this.closeReportModal();
+      this.showToast(this.lang === 'zh' ? '感謝您的回報，我們已收到檢舉' : 'Report received. Thank you.', 'success');
+    } catch (err) {
+      if (!err.handled) this.showToast(err.message, 'error');
+    }
+  },
+
+  async blockUser(targetId) {
+    try {
+      await this.api('/api/blocks', {
+        method: 'POST',
+        body: { blocked_id: targetId }
+      });
+      if (this.discover) {
+        this.discover.candidates = this.discover.candidates.filter(c => c.user_id !== targetId);
+        this.discover.remaining = this.discover.candidates.length;
+      }
+      this.showToast(this.lang === 'zh' ? '已封鎖此使用者' : 'User blocked.', 'warn');
+      await this.loadMatches(true);
+      this.renderChrome();
+      this.render();
+    } catch (err) {
+      if (!err.handled) this.showToast(err.message, 'error');
+    }
+  },
+
+  // -----------------------------------------------------------------------
+  // Moderator-only view (GET /api/admin/reports, PATCH /api/admin/reports/{id})
+  // -----------------------------------------------------------------------
+  async loadAdminReports() {
+    if (!this.user || this.user.role !== 'ADMIN') return;
+    this.loadingAdmin = true;
+    try {
+      this.reports = await this.api('/api/admin/reports');
+    } catch (err) {
+      if (!err.handled) this.showToast(err.message, 'error');
+    } finally {
+      this.loadingAdmin = false;
+      if (this.currentTab === 'admin') this.renderAdmin(document.getElementById('main-content'));
+    }
+  },
+
+  async resolveReport(reportId, status) {
+    if (!this.user || this.user.role !== 'ADMIN') return;
+    try {
+      await this.api(`/api/admin/reports/${reportId}`, {
+        method: 'PATCH',
+        body: { status }
+      });
+      await this.loadAdminReports();
+    } catch (err) {
+      if (!err.handled) this.showToast(err.message, 'error');
+    }
+  },
+
+  renderAdmin(container) {
+    const t = this.t();
+    if (!this.user || this.user.role !== 'ADMIN') return;
+
+    const rows = this.reports.map(r => `
+      <tr class="border-t border-[#E5E2DC] text-xs">
+        <td class="py-2.5 px-3 font-bold">#${esc(r.report_id)}</td>
+        <td class="py-2.5 px-3">${esc(r.reporter_name)} → <strong>${esc(r.reported_name)}</strong></td>
+        <td class="py-2.5 px-3">${esc(r.reason)}</td>
+        <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.status === 'OPEN' ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-[#E8F3EF] text-[#2E6F5E]'}">${esc(r.status)}</span></td>
+        <td class="py-2.5 px-3 text-right space-x-1">
+          ${r.status === 'OPEN' ? `
+            <button onclick="app.resolveReport(${r.report_id}, 'RESOLVED')" class="px-2 py-1 rounded bg-[#2E6F5E] text-white font-bold text-[10px]">Resolve</button>
+            <button onclick="app.resolveReport(${r.report_id}, 'DISMISSED')" class="px-2 py-1 rounded border border-[#E5E2DC] font-bold text-[10px]">Dismiss</button>
+          ` : '—'}
+        </td>
+      </tr>
+    `).join('');
+
+    container.innerHTML = `
+      <div class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-extrabold text-base">${esc(t.modTitle)}</h2>
+          <button onclick="app.loadAdminReports()" class="px-3 py-1.5 rounded-xl border border-[#E5E2DC] bg-white hover:bg-[#F2F0EC] text-[#1E293B] text-xs font-bold">${esc(t.modRefresh)}</button>
+        </div>
+        <div class="bg-white border border-[#E5E2DC] rounded-2xl overflow-hidden shadow-sm">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left">
+              <thead class="bg-[#F2F0EC] text-[11px] uppercase text-[#64748B]">
+                <tr>
+                  <th class="py-2 px-3">ID</th>
+                  <th class="py-2 px-3">Names</th>
+                  <th class="py-2 px-3">Reason</th>
+                  <th class="py-2 px-3">Status</th>
+                  <th class="py-2 px-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody>${rows || `<tr><td colspan="5" class="p-6 text-center text-xs text-[#64748B]">${esc(this.loadingAdmin ? t.loading : 'No open reports.')}</td></tr>`}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+};
+
+// Keyboard arrow shortcuts for Discover (← Pass, ↑ Super Like, → Like)
+document.addEventListener('keydown', (e) => {
+  if (!app.user || app.currentTab !== 'discover') return;
+  if (!document.getElementById('match-modal').classList.contains('hidden')) return;
+  if (!document.getElementById('report-modal').classList.contains('hidden')) return;
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+  if (e.key === 'ArrowLeft') app.triggerSwipeAnim('PASS');
+  else if (e.key === 'ArrowRight') app.triggerSwipeAnim('LIKE');
+  else if (e.key === 'ArrowUp') { e.preventDefault(); app.triggerSwipeAnim('SUPER'); }
+});
+
+document.addEventListener('DOMContentLoaded', () => app.init());
+</script>
+</body>
+</html>
