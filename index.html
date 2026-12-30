@@ -1,0 +1,1784 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PF Dating System — Interactive Prototype</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --bg: #F7F6F2;
+      --surface: #FFFFFF;
+      --subtle: #F2F0EC;
+      --border: #E5E2DC;
+      --accent: #2E6F5E;
+      --ink: #1E293B;
+      --muted: #64748B;
+      --danger: #D9534F;
+      --danger-bg: #FBECEB;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", "Helvetica Neue", Arial, sans-serif;
+    }
+    .hide-scroll::-webkit-scrollbar { display: none; }
+    .hide-scroll { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes popIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.985); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .pop-in { animation: popIn 0.2s ease-out; }
+  </style>
+</head>
+<body class="min-h-screen bg-[#F7F6F2] text-[#1E293B]">
+
+  <!-- Full-screen Auth Gate (Shown first whenever logged out) -->
+  <div id="auth-gate" class="hidden min-h-screen flex items-center justify-center p-4 bg-[#F7F6F2]"></div>
+
+  <!-- Main App Shell (Hidden while logged out) -->
+  <div id="app-shell" class="hidden min-h-screen flex flex-col">
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-[#E5E2DC]">
+      <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+        <!-- Brand -->
+        <div class="flex items-center gap-2.5 shrink-0 cursor-pointer" onclick="app.setTab('discover')">
+          <div class="w-9 h-9 rounded-xl bg-[#2E6F5E] text-white flex items-center justify-center shadow-sm">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12Z"/>
+            </svg>
+          </div>
+          <div class="leading-tight">
+            <div class="font-extrabold text-sm text-[#1E293B]">PF Dating</div>
+            <div class="text-[10px] font-bold tracking-wide text-[#64748B]">DB-ENFORCED • 3NF</div>
+          </div>
+        </div>
+
+        <!-- Navigation -->
+        <nav id="top-nav" class="flex items-center gap-1 overflow-x-auto hide-scroll py-1"></nav>
+
+        <!-- Controls -->
+        <div class="flex items-center gap-2 shrink-0">
+          <div class="inline-flex rounded-lg border border-[#E5E2DC] bg-[#F2F0EC] p-0.5 text-xs font-bold">
+            <button id="lang-en" onclick="app.setLang('en')" class="px-2 py-1 rounded-md">EN</button>
+            <button id="lang-zh" onclick="app.setLang('zh')" class="px-2 py-1 rounded-md">繁中</button>
+          </div>
+          <button id="btn-logout" onclick="app.logout()" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[#E5E2DC] bg-white hover:bg-[#F2F0EC] text-[#1E293B]"></button>
+          <button id="btn-reset" onclick="app.resetDemoData()" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[#F3C6C4] bg-white hover:bg-[#FBECEB] text-[#D9534F]"></button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content" class="flex-1 max-w-6xl w-full mx-auto px-4 py-6"></main>
+  </div>
+
+  <!-- Report Modal -->
+  <div id="report-modal" class="hidden fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"></div>
+
+  <!-- Toast Stack -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+<script>
+// =========================================================================
+// Safe Storage Wrapper (prevents blank page if Colab iframe blocks storage)
+// =========================================================================
+const safeStore = {
+  mem: {},
+  get(key) {
+    try { return window.localStorage.getItem(key); } catch (e) { return this.mem[key] ?? null; }
+  },
+  set(key, val) {
+    try { window.localStorage.setItem(key, val); } catch (e) { this.mem[key] = String(val); }
+  },
+  remove(key) {
+    try { window.localStorage.removeItem(key); } catch (e) { delete this.mem[key]; }
+  }
+};
+
+const DB_KEY = 'pf_dating_db_v2';
+const SESSION_KEY = 'pf_session_uid_v2';
+const START_TAB_KEY = 'pf_start_tab_v2';
+
+// =========================================================================
+// Helper Utilities
+// =========================================================================
+function esc(str) {
+  return String(str ?? '').replace(/[&<>"']/g, s => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[s]));
+}
+
+function todayStr() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function calcAge(bdayStr) {
+  if (!bdayStr || !/^\d{4}-\d{2}-\d{2}$/.test(bdayStr)) return NaN;
+  const [y, m, d] = bdayStr.split('-').map(Number);
+  const now = new Date();
+  let age = now.getFullYear() - y;
+  const mm = (now.getMonth() + 1) - m;
+  if (mm < 0 || (mm === 0 && now.getDate() < d)) age--;
+  return age;
+}
+
+function haversineKm(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const toRad = v => v * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 +
+            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function fmtCountdown(msLeft) {
+  if (msLeft <= 0) return '00:00:00';
+  const totalSec = Math.floor(msLeft / 1000);
+  const h = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+  const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+  const s = String(totalSec % 60).padStart(2, '0');
+  return `${h}:${m}:${s}`;
+}
+
+function timeShort(iso) {
+  try {
+    return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  } catch (e) { return iso; }
+}
+
+const CITY_COORDS = [
+  { key: 'Kaohsiung (Sanmin)', zh: '高雄（三民區）', lat: 22.6462, lon: 120.3210 },
+  { key: 'Kaohsiung (Yanchao)', zh: '高雄（燕巢區）', lat: 22.7712, lon: 120.4024 },
+  { key: 'Kaohsiung (Zuoying)', zh: '高雄（左營區）', lat: 22.6889, lon: 120.3045 },
+  { key: 'Kaohsiung (Lingya)', zh: '高雄（苓雅區）', lat: 22.6203, lon: 120.3283 },
+  { key: 'Kaohsiung (Gushan)', zh: '高雄（鼓山區）', lat: 22.6540, lon: 120.2784 },
+  { key: 'Tainan (East)', zh: '台南（東區）', lat: 22.9896, lon: 120.2248 },
+  { key: 'Taichung (West)', zh: '台中（西區）', lat: 24.1422, lon: 120.6650 },
+  { key: 'Taipei (Daan)', zh: '台北（大安區）', lat: 25.0268, lon: 121.5436 }
+];
+
+const AVATAR_GRADIENTS = [
+  'from-[#2E6F5E] to-[#4A9681]',
+  'from-[#3B5998] to-[#5B7DB1]',
+  'from-[#8B5E3C] to-[#C28D64]',
+  'from-[#475569] to-[#64748B]',
+  'from-[#5C4D7D] to-[#8774B2]',
+  'from-[#2B6CB0] to-[#4299E1]',
+  'from-[#7C4A52] to-[#B06C76]',
+  'from-[#3D6E59] to-[#6E9E88]'
+];
+
+const I18N = {
+  en: {
+    discover: 'Discover',
+    matches: 'Matches & Chat',
+    profile: 'Profile',
+    admin: 'Admin',
+    db: 'DB Inspector',
+    logout: 'Log Out',
+    reset: 'Reset',
+    signUp: 'Create Account',
+    logIn: 'Log In',
+    authSubtitle: '18+ verified dating system with 72h interactive matching',
+    firstName: 'First Name',
+    lastName: 'Last Name',
+    email: 'Email Address',
+    password: 'Password (min 6 chars)',
+    birthday: 'Date of Birth (18+ required)',
+    gender: 'Gender',
+    city: 'City / Area',
+    intent: 'Dating Intent',
+    male: 'Male',
+    female: 'Female',
+    other: 'Other',
+    all: 'Everyone',
+    confirm18: 'I confirm that I am at least 18 years old.',
+    continueVerify: 'Continue to Verification',
+    verifyTitle: 'Verify Your Email & Age',
+    verifyDesc: 'Enter the 6-digit verification code to activate your new 18+ account.',
+    verifyBtn: 'Verify & Enter App',
+    autoFillCode: 'Auto-fill demo code',
+    backToSignup: 'Back',
+    demoAccountsTitle: 'Optional: Quick Demo Log In (seeded accounts)',
+    intentLabels: {
+      RELATIONSHIP: 'Long-term Relationship',
+      MARRIAGE: 'Marriage-minded',
+      FRIENDS: 'Friends & Chat',
+      CASUAL: 'Casual Dating'
+    },
+    welcomeTitle: 'Welcome! Your 18+ account is verified.',
+    welcomeDesc: 'Pick your interests and adjust preferences below, or jump straight to Discover.',
+    goDiscover: 'Start Discovering →',
+    noCards: 'No more candidates match your current preferences today.',
+    noCardsHint: 'Try increasing your max distance or widening age/gender filters in Profile.',
+    pass: 'Pass',
+    super: 'Super',
+    like: 'Like',
+    report: 'Report',
+    block: 'Block',
+    kmAway: 'km away (approx.)',
+    shared: 'shared interests',
+    score: 'Match Score',
+    dailyCap: 'Daily cache',
+    superLeft: 'Supers left today',
+    matchesTitle: 'Your Matches',
+    noMatches: 'No matches yet. Swipe right in Discover to get started!',
+    chatPlaceholder: 'Write a message...',
+    send: 'Send',
+    expiredLock: 'This match expired after 72 hours without both people messaging. Chat is locked.',
+    cancelledLock: 'This match was cancelled due to a block.',
+    pendingNote: 'Both users must send at least 1 message within 72h to unlock ACTIVE status.',
+    activeNote: 'ACTIVE — Both users replied within 72h. Permanent match unlocked!',
+    saveProfile: 'Save Profile & Refresh Recommendations',
+    saveAndGo: 'Save & Go to Discover →',
+    interests: 'Interest Tags',
+    bio: 'Bio',
+    prefs: 'Discovery Preferences',
+    minAge: 'Min Age (18+)',
+    maxAge: 'Max Age',
+    maxDist: 'Max Distance (km)',
+    prefGender: 'Show Me',
+    adminTitle: 'Moderation & Reports Queue',
+    adminHint: 'In production FastAPI, only Role = ADMIN can access this endpoint.',
+    dbTitle: '3NF Database Inspector (10 Tables)',
+    eventLog: 'Live DB Triggers / Locks / Event Log',
+    runSweep: 'Run Expiry EVENT Sweep Now',
+    modalReportTitle: 'Report User',
+    modalReportPlaceholder: 'Describe the issue (harassment, fake profile, spam...)',
+    cancel: 'Cancel',
+    submitReport: 'Submit Report',
+    simPartnerLike: '[Demo] Have them like you back',
+    simPartnerReply: '[Demo] Simulate Partner Reply',
+    simExpire: '[Demo] Fast-Forward +73h (Expire)',
+    lastLikedBanner: 'You liked someone! Want to test the 72h matching lifecycle immediately?'
+  },
+  zh: {
+    discover: '探索推薦',
+    matches: '配對與聊天',
+    profile: '個人檔案',
+    admin: '管理後台',
+    db: '資料庫檢視',
+    logout: '登出',
+    reset: '重置',
+    signUp: '建立新帳號',
+    logIn: '登入',
+    authSubtitle: '18+ 實齡驗證 × 72 小時限時互動交友系統',
+    firstName: '名字',
+    lastName: '姓氏',
+    email: '電子信箱 Email',
+    password: '密碼（至少 6 碼）',
+    birthday: '出生日期（須滿 18 歲）',
+    gender: '性別',
+    city: '所在地區',
+    intent: '交友目的',
+    male: '男',
+    female: '女',
+    other: '其他',
+    all: '不限',
+    confirm18: '我確認本人已年滿 18 歲。',
+    continueVerify: '下一步：驗證帳號',
+    verifyTitle: '驗證您的信箱與年齡',
+    verifyDesc: '請輸入 6 位數驗證碼，以啟用您的 18+ 新帳號。',
+    verifyBtn: '完成驗證並進入系統',
+    autoFillCode: '自動填入測試驗證碼',
+    backToSignup: '返回修改',
+    demoAccountsTitle: '選用：快速登入預設測試帳號',
+    intentLabels: {
+      RELATIONSHIP: '穩定交往',
+      MARRIAGE: '以結婚為前提',
+      FRIENDS: '純聊天交友',
+      CASUAL: '輕鬆約會'
+    },
+    welcomeTitle: '歡迎！您的 18+ 帳號已完成驗證。',
+    welcomeDesc: '您可以在下方設定興趣標籤與篩選條件，或直接開始探索推薦。',
+    goDiscover: '開始探索推薦 →',
+    noCards: '目前沒有符合條件的推薦對象。',
+    noCardsHint: '可以到「個人檔案」放寬距離、年齡或性別偏好後再試試。',
+    pass: '略過',
+    super: '超級喜歡',
+    like: '喜歡',
+    report: '檢舉',
+    block: '封鎖',
+    kmAway: '公里（模糊距離）',
+    shared: '個共同興趣',
+    score: '契合分數',
+    dailyCap: '今日快取推薦',
+    superLeft: '今日剩餘超級喜歡',
+    matchesTitle: '配對清單',
+    noMatches: '尚未有任何配對，快去探索頁面右滑吧！',
+    chatPlaceholder: '輸入訊息...',
+    send: '傳送',
+    expiredLock: '此配對超過 72 小時未達成雙方發言，系統已自動鎖定。',
+    cancelledLock: '此配對因封鎖而解除。',
+    pendingNote: '雙方須在 72 小時內各發送至少 1 則訊息，才會升級為 ACTIVE。',
+    activeNote: 'ACTIVE — 雙方已於 72 小時內互動，成為永久配對！',
+    saveProfile: '儲存設定並重新計算推薦',
+    saveAndGo: '儲存並前往探索 →',
+    interests: '興趣標籤',
+    bio: '個人簡介',
+    prefs: '配對篩選偏好',
+    minAge: '最小年齡 (18+)',
+    maxAge: '最大年齡',
+    maxDist: '最大距離 (公里)',
+    prefGender: '顯示對象',
+    adminTitle: '檢舉審核後台',
+    adminHint: '正式版 FastAPI 後端僅限 Role = ADMIN 存取此端點。',
+    dbTitle: '3NF 資料庫檢視器（10 張資料表）',
+    eventLog: '即時 Trigger / 鎖定 / 排程紀錄',
+    runSweep: '立即執行過期排程掃描',
+    modalReportTitle: '檢舉使用者',
+    modalReportPlaceholder: '請描述違規情形（騷擾、假帳號、垃圾訊息...）',
+    cancel: '取消',
+    submitReport: '送出檢舉',
+    simPartnerLike: '[測試] 讓對方也喜歡你',
+    simPartnerReply: '[測試] 模擬對方回覆',
+    simExpire: '[測試] 快轉 +73 小時（測試過期）',
+    lastLikedBanner: '已送出喜歡！要立即測試 72 小時配對互動流程嗎？'
+  }
+};
+
+// =========================================================================
+// Seeded 10-Table 3NF Database Engine
+// =========================================================================
+function buildSeedData() {
+  const now = Date.now();
+  const hr = 3600 * 1000;
+
+  const InterestTags = [
+    { TagID: 1, TagName: 'Coffee', TagNameZH: '手沖咖啡', Category: 'Lifestyle' },
+    { TagID: 2, TagName: 'Gym & Running', TagNameZH: '健身跑步', Category: 'Fitness' },
+    { TagID: 3, TagName: 'Badminton', TagNameZH: '羽球', Category: 'Sports' },
+    { TagID: 4, TagName: 'Music & Piano', TagNameZH: '音樂鋼琴', Category: 'Arts' },
+    { TagID: 5, TagName: 'Cooking', TagNameZH: '料理烘焙', Category: 'Food' },
+    { TagID: 6, TagName: 'Movies', TagNameZH: '電影', Category: 'Entertainment' },
+    { TagID: 7, TagName: 'Travel', TagNameZH: '旅遊', Category: 'Lifestyle' },
+    { TagID: 8, TagName: 'Gaming', TagNameZH: '電玩遊戲', Category: 'Entertainment' },
+    { TagID: 9, TagName: 'Reading', TagNameZH: '閱讀', Category: 'Growth' },
+    { TagID: 10, TagName: 'Photography', TagNameZH: '攝影', Category: 'Arts' },
+    { TagID: 11, TagName: 'Pets', TagNameZH: '毛小孩', Category: 'Lifestyle' },
+    { TagID: 12, TagName: 'Food Hunting', TagNameZH: '探店美食', Category: 'Food' }
+  ];
+
+  const Users = [
+    { UserID: 1, Email: 'alice@example.com', PasswordHash: 'demo:demo1234', FirstName: 'Alice', LastName: 'Chen', Gender: 'F', Birthday: '2004-05-14', City: 'Kaohsiung (Sanmin)', Latitude: 22.6481, Longitude: 120.3198, Bio: 'Weekend pour-over enthusiast & badminton regular. Looking for genuine conversations.', Intent: 'RELATIONSHIP', EmailVerified: true, Verified18Plus: true, MinAge: 18, MaxAge: 32, MaxDistance: 400, PreferredGender: 'ALL', Role: 'USER', CreatedAt: new Date(now - 20 * 24 * hr).toISOString() },
+    { UserID: 2, Email: 'brian@example.com', PasswordHash: 'demo:demo1234', FirstName: 'Brian', LastName: 'Lin', Gender: 'M', Birthday: '2002-09-02', City: 'Kaohsiung (Zuoying)', Latitude: 22.6870, Longitude: 120.3052, Bio: 'CS grad student who lifts, plays bass guitar, and hunts down late-night beef noodles.', Intent: 'RELATIONSHIP', EmailVerified: true, Verified18Plus: true, MinAge: 18, MaxAge: 32, MaxDistance: 400, PreferredGender: 'ALL', Role: 'USER', CreatedAt: new Date(now - 19 * 24 * hr).toISOString() },
+    { UserID: 3, Email: 'chloe@example.com', PasswordHash: 'demo:demo1234', FirstName: 'Chloe', LastName: 'Wang', Gender: 'F', Birthday: '2003-11-22', City: 'Kaohsiung (Yanchao)', Latitude: 22.7702, Longitude: 120.4008, Bio: 'Film photography, quiet cafés, and coastal road trips down south.', Intent: 'RELATIONSHIP', EmailVerified: true, Verified18Plus: true, MinAge: 18, MaxAge: 32, MaxDistance: 400, PreferredGender: 'ALL', Role: 'USER', CreatedAt: new Date(now - 18 * 24 * hr).toISOString() },
+    { UserID: 4, Email: 'daniel@example.com', PasswordHash: 'demo:demo1234', FirstName: 'Daniel', LastName: 'Wu', Gender: 'M', Birthday: '2001-03-19', City: 'Kaohsiung (Lingya)', Latitude: 22.6215, Longitude: 120.3301, Bio: 'Home cook testing spicy recipes every Sunday. Down for movies or casual walks.', Intent: 'FRIENDS', EmailVerified: true, Verified18Plus: true, MinAge: 18, MaxAge: 35, MaxDistance: 400, PreferredGender: 'ALL', Role: 'USER', CreatedAt: new Date(now - 17 * 24 * hr).toISOString() },
+    { UserID: 5, Email: 'eva@example.com', PasswordHash: 'demo:demo1234', FirstName: 'Eva', LastName: 'Hsu', Gender: 'F', Birthday: '2005-01-30', City: 'Kaohsiung (Gushan)', Latitude: 22.6524, Longitude: 120.2810, Bio: 'Training for a 10K, obsessed with golden retrievers and light-roast coffee.', Intent: 'RELATIONSHIP', EmailVerified: true, Verified18Plus: true, MinAge: 18, MaxAge: 30, MaxDistance: 400, PreferredGender: 'ALL', Role: 'USER', CreatedAt: new Date(now - 15 * 24 * hr).toISOString() },
+    { UserID: 6, Email: 'felix@example.com', PasswordHash: 'demo:demo1234', FirstName: 'Felix', LastName: 'Tsai', Gender: 'M', Birthday: '2000-07-11', City: 'Tainan (East)', Latitude: 22.9901, Longitude: 120.2230, Bio: 'Always down for TFT duos, street food alleys in Tainan, and weekend hikes.', Intent: 'CASUAL', EmailVerified: true, Verified18Plus: true, MinAge: 18, MaxAge: 35, MaxDistance: 400, PreferredGender: 'ALL', Role: 'USER', CreatedAt: new Date(now - 14 * 24 * hr).toISOString() },
+    { UserID: 7, Email: 'grace@example.com', PasswordHash: 'demo:demo1234', FirstName: 'Grace', LastName: 'Huang', Gender: 'F', Birthday: '2003-04-08', City: 'Kaohsiung (Sanmin)', Latitude: 22.6435, Longitude: 120.3242, Bio: 'Reading psychology books on rainy afternoons and baking cinnamon rolls.', Intent: 'MARRIAGE', EmailVerified: true, Verified18Plus: true, MinAge: 19, MaxAge: 35, MaxDistance: 400, PreferredGender: 'ALL', Role: 'USER', CreatedAt: new Date(now - 12 * 24 * hr).toISOString() },
+    { UserID: 8, Email: 'henry@example.com', PasswordHash: 'demo:demo1234', FirstName: 'Henry', LastName: 'Chang', Gender: 'M', Birthday: '2004-08-25', City: 'Kaohsiung (Yanchao)', Latitude: 22.7689, Longitude: 120.4050, Bio: 'Badminton captain, synth nerd, and always searching for good iced Americanos.', Intent: 'FRIENDS', EmailVerified: true, Verified18Plus: true, MinAge: 18, MaxAge: 30, MaxDistance: 400, PreferredGender: 'ALL', Role: 'USER', CreatedAt: new Date(now - 10 * 24 * hr).toISOString() },
+    { UserID: 9, Email: 'iris@example.com', PasswordHash: 'demo:demo1234', FirstName: 'Iris', LastName: 'Liu', Gender: 'OTHER', Birthday: '2002-12-03', City: 'Kaohsiung (Zuoying)', Latitude: 22.6902, Longitude: 120.3010, Bio: 'Indie concerts, analog cameras, and spontaneous MRT adventures.', Intent: 'RELATIONSHIP', EmailVerified: true, Verified18Plus: true, MinAge: 18, MaxAge: 35, MaxDistance: 400, PreferredGender: 'ALL', Role: 'USER', CreatedAt: new Date(now - 8 * 24 * hr).toISOString() },
+    { UserID: 10, Email: 'jay@example.com', PasswordHash: 'demo:demo1234', FirstName: 'Jay', LastName: 'Yang', Gender: 'M', Birthday: '1999-10-16', City: 'Taipei (Daan)', Latitude: 25.0255, Longitude: 121.5450, Bio: 'Product designer splitting time between Taipei and Kaohsiung. Love travel & ramen.', Intent: 'RELATIONSHIP', EmailVerified: true, Verified18Plus: true, MinAge: 18, MaxAge: 35, MaxDistance: 500, PreferredGender: 'ALL', Role: 'USER', CreatedAt: new Date(now - 7 * 24 * hr).toISOString() },
+    { UserID: 11, Email: 'kelly@example.com', PasswordHash: 'demo:demo1234', FirstName: 'Kelly', LastName: 'Su', Gender: 'F', Birthday: '2004-02-27', City: 'Kaohsiung (Lingya)', Latitude: 22.6230, Longitude: 120.3260, Bio: 'Cat mom, movie critic (mostly sci-fi), and bubble tea connoisseur.', Intent: 'FRIENDS', EmailVerified: true, Verified18Plus: true, MinAge: 18, MaxAge: 32, MaxDistance: 400, PreferredGender: 'ALL', Role: 'USER', CreatedAt: new Date(now - 5 * 24 * hr).toISOString() },
+    { UserID: 12, Email: 'admin@pfdating.edu', PasswordHash: 'demo:admin1234', FirstName: 'Admin', LastName: 'Moderator', Gender: 'OTHER', Birthday: '1995-01-01', City: 'Kaohsiung (Yanchao)', Latitude: 22.7712, Longitude: 120.4024, Bio: 'System administrator account for moderation & DB auditing.', Intent: 'FRIENDS', EmailVerified: true, Verified18Plus: true, MinAge: 18, MaxAge: 99, MaxDistance: 500, PreferredGender: 'ALL', Role: 'ADMIN', CreatedAt: new Date(now - 30 * 24 * hr).toISOString() }
+  ];
+
+  const Photos = Users.map((u, idx) => ({
+    UserID: u.UserID, PhotoNo: 1, Label: `avatar-gradient-${idx % AVATAR_GRADIENTS.length}`
+  }));
+
+  const UserInterest = [
+    { UserID: 1, TagID: 1 }, { UserID: 1, TagID: 3 }, { UserID: 1, TagID: 7 }, { UserID: 1, TagID: 12 },
+    { UserID: 2, TagID: 2 }, { UserID: 2, TagID: 4 }, { UserID: 2, TagID: 8 }, { UserID: 2, TagID: 12 },
+    { UserID: 3, TagID: 1 }, { UserID: 3, TagID: 6 }, { UserID: 3, TagID: 7 }, { UserID: 3, TagID: 10 },
+    { UserID: 4, TagID: 5 }, { UserID: 4, TagID: 6 }, { UserID: 4, TagID: 12 },
+    { UserID: 5, TagID: 1 }, { UserID: 5, TagID: 2 }, { UserID: 5, TagID: 11 },
+    { UserID: 6, TagID: 7 }, { UserID: 6, TagID: 8 }, { UserID: 6, TagID: 12 },
+    { UserID: 7, TagID: 5 }, { UserID: 7, TagID: 9 }, { UserID: 7, TagID: 1 },
+    { UserID: 8, TagID: 1 }, { UserID: 8, TagID: 3 }, { UserID: 8, TagID: 4 },
+    { UserID: 9, TagID: 4 }, { UserID: 9, TagID: 6 }, { UserID: 9, TagID: 10 },
+    { UserID: 10, TagID: 7 }, { UserID: 10, TagID: 10 }, { UserID: 10, TagID: 12 },
+    { UserID: 11, TagID: 6 }, { UserID: 11, TagID: 8 }, { UserID: 11, TagID: 11 }
+  ];
+
+  const Swipes = [
+    { SwipeID: 1, SwiperID: 1, TargetID: 2, Action: 'LIKE', SwipeTime: new Date(now - 50 * hr).toISOString() },
+    { SwipeID: 2, SwiperID: 2, TargetID: 1, Action: 'SUPER', SwipeTime: new Date(now - 48 * hr).toISOString() },
+    { SwipeID: 3, SwiperID: 3, TargetID: 4, Action: 'LIKE', SwipeTime: new Date(now - 20 * hr).toISOString() },
+    { SwipeID: 4, SwiperID: 4, TargetID: 3, Action: 'LIKE', SwipeTime: new Date(now - 18 * hr).toISOString() },
+    { SwipeID: 5, SwiperID: 5, TargetID: 6, Action: 'LIKE', SwipeTime: new Date(now - 90 * hr).toISOString() },
+    { SwipeID: 6, SwiperID: 6, TargetID: 5, Action: 'LIKE', SwipeTime: new Date(now - 88 * hr).toISOString() }
+  ];
+
+  const Matches = [
+    { MatchID: 1, UserAID: 1, UserBID: 2, Status: 'ACTIVE', CreatedAt: new Date(now - 48 * hr).toISOString(), ExpireTime: new Date(now + 24 * hr).toISOString() },
+    { MatchID: 2, UserAID: 3, UserBID: 4, Status: 'PENDING', CreatedAt: new Date(now - 18 * hr).toISOString(), ExpireTime: new Date(now + 54 * hr).toISOString() },
+    { MatchID: 3, UserAID: 5, UserBID: 6, Status: 'EXPIRED', CreatedAt: new Date(now - 88 * hr).toISOString(), ExpireTime: new Date(now - 16 * hr).toISOString() }
+  ];
+
+  const Messages = [
+    { MessageID: 1, MatchID: 1, SenderID: 1, Content: 'Hey Brian! Best beef noodle spot near Zuoying?', SentTime: new Date(now - 46 * hr).toISOString() },
+    { MessageID: 2, MatchID: 1, SenderID: 2, Content: 'Definitely the alley spot behind the station—want to check it out after badminton?', SentTime: new Date(now - 44 * hr).toISOString() },
+    { MessageID: 3, MatchID: 2, SenderID: 3, Content: 'Hi Daniel! What spicy dish are you cooking this Sunday?', SentTime: new Date(now - 10 * hr).toISOString() }
+  ];
+
+  const Reports = [
+    { ReportID: 1, ReporterID: 1, ReportedID: 6, Reason: 'Repeated promotional spam in bio.', Status: 'OPEN', CreatedAt: new Date(now - 6 * hr).toISOString() }
+  ];
+
+  const Blocks = [];
+  const DailyRecommendation = [];
+  const logs = [
+    `[${new Date().toLocaleTimeString()}] SEED initialized: 12 users (18+), 12 interest tags, 3 sample matches (ACTIVE/PENDING/EXPIRED).`
+  ];
+
+  return { Users, Photos, InterestTags, UserInterest, Swipes, Matches, Messages, Reports, Blocks, DailyRecommendation, logs };
+}
+
+const db = {
+  data: null,
+  load() {
+    const raw = safeStore.get(DB_KEY);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.Users) && parsed.Users.length > 0) {
+          this.data = parsed;
+          if (!Array.isArray(this.data.logs)) this.data.logs = [];
+          return;
+        }
+      } catch (e) { /* fall back to fresh seed */ }
+    }
+    this.data = buildSeedData();
+    this.save();
+  },
+  save() {
+    safeStore.set(DB_KEY, JSON.stringify(this.data));
+  },
+  reset() {
+    this.data = buildSeedData();
+    this.save();
+  },
+  log(msg) {
+    this.data.logs.unshift(`[${new Date().toLocaleTimeString()}] ${msg}`);
+    if (this.data.logs.length > 40) this.data.logs.length = 40;
+  }
+};
+
+// =========================================================================
+// Main Application State & Controller
+// =========================================================================
+const app = {
+  lang: 'en',
+  currentUserId: null,
+  currentTab: 'discover',
+  authMode: 'register', // Always starts on Sign Up (New Account)
+  authError: '',
+  pendingSignup: null,
+  pendingCode: '',
+  selectedMatchId: null,
+  selectedDbTable: 'Users',
+  lastLikedTargetId: null,
+  justRegistered: false,
+  reportTargetId: null,
+  timerInterval: null,
+
+  t() { return I18N[this.lang]; },
+
+  currentUser() {
+    if (!this.currentUserId || !db.data) return null;
+    return db.data.Users.find(u => u.UserID === this.currentUserId) || null;
+  },
+
+  init() {
+    db.load();
+    this.expirePendingMatches(true);
+
+    const savedUid = safeStore.get(SESSION_KEY);
+    this.currentUserId = savedUid ? Number(savedUid) : null;
+
+    if (!this.currentUserId || !this.currentUser()) {
+      this.currentUserId = null;
+      safeStore.remove(SESSION_KEY);
+      this.authMode = 'register';
+      this.authError = '';
+      this.showAuthGate();
+      return;
+    }
+
+    if (safeStore.get(START_TAB_KEY) === 'profile') {
+      this.currentTab = 'profile';
+      this.justRegistered = true;
+      safeStore.remove(START_TAB_KEY);
+    }
+
+    this.enterApp();
+  },
+
+  enterApp() {
+    document.getElementById('auth-gate').classList.add('hidden');
+    document.getElementById('app-shell').classList.remove('hidden');
+    this.renderChrome();
+    this.render();
+    if (this.timerInterval) clearInterval(this.timerInterval);
+    this.timerInterval = setInterval(() => this.updateCountdowns(), 1000);
+  },
+
+  setLang(lang) {
+    this.lang = lang;
+    if (!this.currentUser()) {
+      this.renderAuthGate();
+    } else {
+      this.renderChrome();
+      this.render();
+    }
+  },
+
+  // -----------------------------------------------------------------------
+  // Toast Notifications
+  // -----------------------------------------------------------------------
+  showToast(msg, type = 'info') {
+    const box = document.getElementById('toast-container');
+    const el = document.createElement('div');
+    const styles = {
+      success: 'bg-[#2E6F5E] text-white border-[#2E6F5E]',
+      error: 'bg-[#D9534F] text-white border-[#D9534F]',
+      warn: 'bg-amber-600 text-white border-amber-600',
+      info: 'bg-[#1E293B] text-white border-[#1E293B]'
+    };
+    el.className = `pop-in px-4 py-2.5 rounded-xl shadow-lg border text-xs font-semibold ${styles[type] || styles.info}`;
+    el.textContent = msg;
+    box.appendChild(el);
+    setTimeout(() => { el.remove(); }, 3400);
+  },
+
+  // -----------------------------------------------------------------------
+  // Auth Gate (Starts Logged Out on Create Account + 18+ Verification)
+  // -----------------------------------------------------------------------
+  showAuthGate() {
+    document.getElementById('app-shell').classList.add('hidden');
+    document.getElementById('auth-gate').classList.remove('hidden');
+    this.renderAuthGate();
+  },
+
+  setAuthMode(mode) {
+    this.authMode = mode;
+    this.authError = '';
+    this.renderAuthGate();
+  },
+
+  handleBirthdayPreview(val) {
+    const badge = document.getElementById('age-badge');
+    if (!badge) return;
+    if (!val) { badge.innerHTML = ''; return; }
+    const age = calcAge(val);
+    if (isNaN(age)) { badge.innerHTML = ''; return; }
+    const zh = this.lang === 'zh';
+    if (age >= 18) {
+      badge.innerHTML = `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-[#2E6F5E] bg-[#E8F3EF] px-2 py-0.5 rounded-full">✓ ${zh ? `目前年齡：${age} 歲（符合 18+ 資格）` : `Age: ${age} — Eligible (18+)`}</span>`;
+    } else {
+      badge.innerHTML = `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-[#D9534F] bg-[#FBECEB] px-2 py-0.5 rounded-full">✕ ${zh ? `目前年齡：${age} 歲（必須年滿 18 歲）` : `Age: ${age} — Must be 18 or older`}</span>`;
+    }
+  },
+
+  renderAuthGate() {
+    const gate = document.getElementById('auth-gate');
+    const t = this.t();
+    const zh = this.lang === 'zh';
+    const isReg = this.authMode === 'register';
+    const isVerify = this.authMode === 'verify';
+
+    const max18Date = (() => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    })();
+
+    const cityOpts = CITY_COORDS.map(c =>
+      `<option value="${esc(c.key)}">${esc(zh ? c.zh : c.key)}</option>`
+    ).join('');
+
+    gate.innerHTML = `
+      <div class="pop-in w-full max-w-lg bg-white border border-[#E5E2DC] rounded-2xl shadow-lg p-6 sm:p-7">
+        <!-- Header -->
+        <div class="flex items-start justify-between gap-3 mb-5">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-[#2E6F5E] text-white flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12Z"/>
+              </svg>
+            </div>
+            <div>
+              <h1 class="text-xl font-extrabold text-[#1E293B] leading-tight">PF Dating</h1>
+              <p class="text-xs text-[#64748B]">${esc(t.authSubtitle)}</p>
+            </div>
+          </div>
+          <div class="inline-flex rounded-lg border border-[#E5E2DC] bg-[#F2F0EC] p-0.5 text-xs font-bold shrink-0">
+            <button type="button" onclick="app.setLang('en')" class="px-2 py-1 rounded-md ${!zh ? 'bg-white text-[#1E293B] shadow-sm' : 'text-[#64748B]'}">EN</button>
+            <button type="button" onclick="app.setLang('zh')" class="px-2 py-1 rounded-md ${zh ? 'bg-white text-[#1E293B] shadow-sm' : 'text-[#64748B]'}">繁中</button>
+          </div>
+        </div>
+
+        ${isVerify ? `
+          <div class="border border-[#E5E2DC] rounded-xl p-4 bg-[#FAF9F6] mb-4">
+            <div class="flex items-center gap-2 text-[#2E6F5E] font-bold text-sm mb-1">
+              <span>✓</span><span>${esc(t.verifyTitle)}</span>
+            </div>
+            <p class="text-xs text-[#64748B] mb-2">${esc(t.verifyDesc)}</p>
+            <div class="text-xs bg-white border border-dashed border-[#2E6F5E]/40 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+              <span>${zh ? '測試驗證碼（模擬寄信）：' : 'Demo verification code:'} <strong class="tracking-widest text-[#2E6F5E]">${esc(this.pendingCode)}</strong></span>
+              <button type="button" onclick="app.autofillDemoCode()" class="text-[11px] font-bold text-[#2E6F5E] underline">${esc(t.autoFillCode)}</button>
+            </div>
+          </div>
+
+          ${this.authError ? `<div class="text-xs font-semibold text-[#D9534F] bg-[#FBECEB] border border-[#D9534F]/30 rounded-lg px-3 py-2 mb-3">${esc(this.authError)}</div>` : ''}
+
+          <form onsubmit="app.handleVerifySubmit(event)" class="space-y-3">
+            <input id="verify-code-input" name="code" type="text" inputmode="numeric" maxlength="6" required placeholder="6-digit code" class="w-full border border-[#E5E2DC] rounded-xl px-3.5 py-2.5 text-center tracking-[0.4em] font-bold text-base focus:outline-none focus:ring-2 focus:ring-[#2E6F5E]/30" />
+            <div class="text-[11px] text-[#64748B] text-center">
+              ${zh ? '註冊信箱' : 'Email'}: <strong>${esc(this.pendingSignup?.Email || '')}</strong> • ${zh ? '年齡已驗證' : 'Age checked'}: <strong>${calcAge(this.pendingSignup?.Birthday)} ${zh ? '歲' : 'y/o'}</strong>
+            </div>
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-[#2E6F5E] hover:opacity-95 text-white font-bold text-sm">${esc(t.verifyBtn)}</button>
+            <button type="button" onclick="app.cancelVerification()" class="w-full py-2 rounded-xl border border-[#E5E2DC] bg-white hover:bg-[#F2F0EC] text-[#64748B] font-semibold text-xs">${esc(t.backToSignup)}</button>
+          </form>
+        ` : `
+          <!-- Mode Tabs -->
+          <div class="grid grid-cols-2 gap-1 bg-[#F2F0EC] p-1 rounded-xl mb-4 text-sm font-semibold">
+            <button type="button" onclick="app.setAuthMode('register')" class="py-1.5 rounded-lg transition ${isReg ? 'bg-white text-[#1E293B] shadow-sm' : 'text-[#64748B]'}">${esc(t.signUp)}</button>
+            <button type="button" onclick="app.setAuthMode('login')" class="py-1.5 rounded-lg transition ${!isReg ? 'bg-white text-[#1E293B] shadow-sm' : 'text-[#64748B]'}">${esc(t.logIn)}</button>
+          </div>
+
+          ${this.authError ? `<div class="text-xs font-semibold text-[#D9534F] bg-[#FBECEB] border border-[#D9534F]/30 rounded-lg px-3 py-2 mb-3">${esc(this.authError)}</div>` : ''}
+
+          <form onsubmit="app.handleAuthSubmit(event)" class="space-y-3">
+            ${isReg ? `
+              <div class="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.firstName)}</label>
+                  <input name="first" required placeholder="Alex" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#2E6F5E]/30" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.lastName)}</label>
+                  <input name="last" required placeholder="Lin" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#2E6F5E]/30" />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.birthday)}</label>
+                  <input name="birthday" type="date" max="${max18Date}" required onchange="app.handleBirthdayPreview(this.value)" oninput="app.handleBirthdayPreview(this.value)" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#2E6F5E]/30" />
+                  <div id="age-badge" class="mt-1 min-h-[18px]"></div>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.gender)}</label>
+                  <select name="gender" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#2E6F5E]/30">
+                    <option value="M">${esc(t.male)}</option>
+                    <option value="F">${esc(t.female)}</option>
+                    <option value="OTHER">${esc(t.other)}</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.city)}</label>
+                  <select name="city" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#2E6F5E]/30">${cityOpts}</select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.intent)}</label>
+                  <select name="intent" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#2E6F5E]/30">
+                    <option value="RELATIONSHIP">${esc(t.intentLabels.RELATIONSHIP)}</option>
+                    <option value="FRIENDS">${esc(t.intentLabels.FRIENDS)}</option>
+                    <option value="MARRIAGE">${esc(t.intentLabels.MARRIAGE)}</option>
+                    <option value="CASUAL">${esc(t.intentLabels.CASUAL)}</option>
+                  </select>
+                </div>
+              </div>
+            ` : ''}
+
+            <div>
+              <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.email)}</label>
+              <input name="email" type="email" required placeholder="you@example.com" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#2E6F5E]/30" />
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.password)}</label>
+              <input name="password" type="password" required minlength="6" placeholder="••••••" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#2E6F5E]/30" />
+            </div>
+
+            ${isReg ? `
+              <label class="flex items-start gap-2.5 text-xs text-[#1E293B] bg-[#F7F6F2] border border-[#E5E2DC] rounded-xl p-3 cursor-pointer">
+                <input name="confirm18" type="checkbox" class="mt-0.5 accent-[#2E6F5E] w-4 h-4 rounded" />
+                <span><strong>${zh ? '18+ 年齡驗證：' : '18+ Verification:'}</strong> ${esc(t.confirm18)}</span>
+              </label>
+            ` : ''}
+
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-[#2E6F5E] hover:opacity-95 text-white font-bold text-sm shadow-sm">
+              ${esc(isReg ? t.continueVerify : t.logIn)}
+            </button>
+          </form>
+
+          ${!isReg ? `
+            <div class="mt-5 pt-4 border-t border-[#E5E2DC]">
+              <p class="text-[11px] font-bold text-[#64748B] mb-2">${esc(t.demoAccountsTitle)}</p>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" onclick="app.quickDemoLogin('alice@example.com','demo1234')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#F2F0EC] hover:bg-[#E5E2DC] text-[#1E293B]">Alice (USER)</button>
+                <button type="button" onclick="app.quickDemoLogin('admin@pfdating.edu','admin1234')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-800">Admin (ADMIN)</button>
+              </div>
+            </div>
+          ` : `
+            <p class="mt-4 text-[11px] text-center text-[#64748B]">
+              ${zh ? '※ 展示用原型：密碼僅以 demo: 前綴模擬，正式版後端採用 bcrypt / Argon2 雜湊。' : 'Prototype note: Passwords are stored with a demo prefix here; FastAPI backend uses bcrypt/Argon2.'}
+            </p>
+          `}
+        `}
+      </div>
+    `;
+  },
+
+  handleAuthSubmit(e) {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const zh = this.lang === 'zh';
+    const email = String(fd.get('email') || '').trim().toLowerCase();
+    const pw = String(fd.get('password') || '');
+
+    if (this.authMode === 'login') {
+      const user = db.data.Users.find(
+        u => u.Email.toLowerCase() === email &&
+             (u.PasswordHash === pw || u.PasswordHash === 'demo:' + pw)
+      );
+      if (!user) {
+        this.authError = zh ? '帳號或密碼錯誤。' : 'Invalid email or password.';
+        this.renderAuthGate();
+        return;
+      }
+      this.currentUserId = user.UserID;
+      safeStore.set(SESSION_KEY, String(user.UserID));
+      this.currentTab = user.Role === 'ADMIN' ? 'admin' : 'discover';
+      db.log(`LOGIN: ${user.Email} (Role=${user.Role})`);
+      db.save();
+      this.enterApp();
+      return;
+    }
+
+    // Registration validation
+    if (db.data.Users.some(u => u.Email.toLowerCase() === email)) {
+      this.authError = zh ? '此 Email 已被註冊，請改用登入。' : 'Email is already registered. Please log in instead.';
+      this.renderAuthGate();
+      return;
+    }
+    const bday = String(fd.get('birthday') || '');
+    const age = calcAge(bday);
+    if (isNaN(age) || age < 18) {
+      this.authError = zh ? '抱歉，未滿 18 歲無法註冊使用 PF Dating。' : 'Sorry, you must be at least 18 years old to register.';
+      this.renderAuthGate();
+      return;
+    }
+    if (!fd.get('confirm18')) {
+      this.authError = zh ? '請勾選確認您已年滿 18 歲。' : 'Please check the box confirming you are at least 18 years old.';
+      this.renderAuthGate();
+      return;
+    }
+    if (pw.length < 6) {
+      this.authError = zh ? '密碼長度至少需 6 個字元。' : 'Password must be at least 6 characters.';
+      this.renderAuthGate();
+      return;
+    }
+
+    const cityKey = String(fd.get('city') || CITY_COORDS[0].key);
+    const coords = CITY_COORDS.find(c => c.key === cityKey) || CITY_COORDS[0];
+
+    this.pendingSignup = {
+      Email: email,
+      PasswordHash: 'demo:' + pw, // Prototype only — use bcrypt/Argon2 in FastAPI
+      FirstName: String(fd.get('first') || '').trim(),
+      LastName: String(fd.get('last') || '').trim(),
+      Gender: String(fd.get('gender') || 'M'),
+      Birthday: bday,
+      City: coords.key,
+      Latitude: coords.lat,
+      Longitude: coords.lon,
+      Intent: String(fd.get('intent') || 'RELATIONSHIP')
+    };
+    this.pendingCode = String(Math.floor(100000 + Math.random() * 900000));
+    this.authMode = 'verify';
+    this.authError = '';
+    this.renderAuthGate();
+  },
+
+  autofillDemoCode() {
+    const inp = document.getElementById('verify-code-input');
+    if (inp) inp.value = this.pendingCode;
+  },
+
+  cancelVerification() {
+    this.authMode = 'register';
+    this.authError = '';
+    this.renderAuthGate();
+  },
+
+  handleVerifySubmit(e) {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const code = String(fd.get('code') || '').trim();
+    const zh = this.lang === 'zh';
+
+    if (!this.pendingSignup || code !== this.pendingCode) {
+      this.authError = zh ? '驗證碼錯誤，請重新輸入。' : 'Invalid verification code. Please try again.';
+      this.renderAuthGate();
+      return;
+    }
+
+    const newId = Math.max(0, ...db.data.Users.map(u => u.UserID)) + 1;
+    const newUser = {
+      UserID: newId,
+      ...this.pendingSignup,
+      Bio: '',
+      EmailVerified: true,
+      Verified18Plus: true,
+      MinAge: 18,
+      MaxAge: 35,
+      MaxDistance: 60,
+      PreferredGender: 'ALL',
+      Role: 'USER',
+      CreatedAt: new Date().toISOString()
+    };
+    db.data.Users.push(newUser);
+    db.data.Photos.push({
+      UserID: newId, PhotoNo: 1, Label: `avatar-gradient-${newId % AVATAR_GRADIENTS.length}`
+    });
+    db.log(`REGISTER: User #${newId} (${newUser.Email}, Age=${calcAge(newUser.Birthday)}) passed 18+ & Email verification.`);
+    db.save();
+
+    this.pendingSignup = null;
+    this.pendingCode = '';
+    this.currentUserId = newId;
+    this.justRegistered = true;
+    this.currentTab = 'profile';
+    safeStore.set(SESSION_KEY, String(newId));
+    this.showToast(zh ? '帳號驗證成功！歡迎加入 PF Dating' : 'Account verified! Welcome to PF Dating.', 'success');
+    this.enterApp();
+  },
+
+  quickDemoLogin(email, pw) {
+    const user = db.data.Users.find(
+      u => u.Email.toLowerCase() === email.toLowerCase() && u.PasswordHash === 'demo:' + pw
+    );
+    if (!user) return;
+    this.currentUserId = user.UserID;
+    safeStore.set(SESSION_KEY, String(user.UserID));
+    this.currentTab = user.Role === 'ADMIN' ? 'admin' : 'discover';
+    db.log(`DEMO LOGIN: ${user.Email}`);
+    db.save();
+    this.enterApp();
+  },
+
+  logout() {
+    safeStore.remove(SESSION_KEY);
+    safeStore.remove(START_TAB_KEY);
+    this.currentUserId = null;
+    this.selectedMatchId = null;
+    this.lastLikedTargetId = null;
+    this.justRegistered = false;
+    this.authMode = 'register';
+    this.authError = '';
+    if (this.timerInterval) clearInterval(this.timerInterval);
+    this.showAuthGate();
+  },
+
+  resetDemoData() {
+    db.reset();
+    this.logout();
+    this.showToast(this.lang === 'zh' ? '已重置示範資料庫並回到註冊畫面' : 'Demo DB reset — back to new account sign up.', 'info');
+  },
+
+  // -----------------------------------------------------------------------
+  // Chrome (Navbar)
+  // -----------------------------------------------------------------------
+  setTab(tab) {
+    this.currentTab = tab;
+    this.renderChrome();
+    this.render();
+  },
+
+  unreadMatchesCount() {
+    const uid = this.currentUserId;
+    if (!uid) return 0;
+    return db.data.Matches.filter(m =>
+      (m.UserAID === uid || m.UserBID === uid) && m.Status === 'PENDING'
+    ).length;
+  },
+
+  renderChrome() {
+    const t = this.t();
+    const zh = this.lang === 'zh';
+    const pendingCount = this.unreadMatchesCount();
+
+    document.getElementById('lang-en').className = `px-2 py-1 rounded-md ${!zh ? 'bg-white text-[#1E293B] shadow-sm' : 'text-[#64748B]'}`;
+    document.getElementById('lang-zh').className = `px-2 py-1 rounded-md ${zh ? 'bg-white text-[#1E293B] shadow-sm' : 'text-[#64748B]'}`;
+    document.getElementById('btn-logout').textContent = t.logout;
+    document.getElementById('btn-reset').textContent = t.reset;
+
+    const tabs = [
+      { id: 'discover', label: t.discover },
+      { id: 'matches', label: t.matches, badge: pendingCount > 0 ? pendingCount : null },
+      { id: 'profile', label: t.profile },
+      { id: 'admin', label: t.admin, admin: true },
+      { id: 'db', label: t.db }
+    ];
+
+    document.getElementById('top-nav').innerHTML = tabs.map(tb => {
+      const active = this.currentTab === tb.id;
+      let cls = 'relative text-xs font-bold px-3 py-1.5 rounded-xl whitespace-nowrap transition ';
+      if (tb.admin) {
+        cls += active
+          ? 'bg-amber-500 text-white border border-amber-500'
+          : 'bg-white text-amber-700 border border-dashed border-amber-400 hover:bg-amber-50';
+      } else {
+        cls += active
+          ? 'bg-[#1E293B] text-white'
+          : 'text-[#64748B] hover:bg-[#F2F0EC] hover:text-[#1E293B]';
+      }
+      const badgeHtml = tb.badge
+        ? `<span class="ml-1 inline-flex items-center justify-center min-w-[16px] h-4 px-1 text-[10px] rounded-full bg-[#2E6F5E] text-white">${tb.badge}</span>`
+        : '';
+      return `<button onclick="app.setTab('${tb.id}')" class="${cls}">${esc(tb.label)}${badgeHtml}</button>`;
+    }).join('');
+  },
+
+  // -----------------------------------------------------------------------
+  // Domain Logic: Two-Stage Recommendations + Lazy Cache (Max 30)
+  // -----------------------------------------------------------------------
+  getUserTagIds(uid) {
+    return db.data.UserInterest.filter(x => x.UserID === uid).map(x => x.TagID);
+  },
+
+  invalidateRecs(uid) {
+    const today = todayStr();
+    db.data.DailyRecommendation = db.data.DailyRecommendation.filter(
+      r => !(r.UserID === uid && r.RecDate === today)
+    );
+  },
+
+  getDailyRecommendations(uid) {
+    const me = db.data.Users.find(u => u.UserID === uid);
+    if (!me) return [];
+    const today = todayStr();
+    const myAge = calcAge(me.Birthday);
+
+    const swipedIds = new Set(db.data.Swipes.filter(s => s.SwiperID === uid).map(s => s.TargetID));
+    const blockedIds = new Set();
+    db.data.Blocks.forEach(b => {
+      if (b.BlockerID === uid) blockedIds.add(b.BlockedID);
+      if (b.BlockedID === uid) blockedIds.add(b.BlockerID);
+    });
+    const matchedIds = new Set();
+    db.data.Matches.forEach(m => {
+      if (m.UserAID === uid) matchedIds.add(m.UserBID);
+      if (m.UserBID === uid) matchedIds.add(m.UserAID);
+    });
+
+    let cached = db.data.DailyRecommendation.filter(r => r.UserID === uid && r.RecDate === today);
+    if (cached.length === 0) {
+      const myTags = new Set(this.getUserTagIds(uid));
+      const scored = [];
+      for (const u of db.data.Users) {
+        if (u.UserID === uid || u.Role === 'ADMIN') continue;
+        if (swipedIds.has(u.UserID) || blockedIds.has(u.UserID) || matchedIds.has(u.UserID)) continue;
+        const uAge = calcAge(u.Birthday);
+        if (uAge < me.MinAge || uAge > me.MaxAge) continue;
+        if (myAge < u.MinAge || myAge > u.MaxAge) continue;
+        if (me.PreferredGender !== 'ALL' && me.PreferredGender !== u.Gender) continue;
+        if (u.PreferredGender !== 'ALL' && u.PreferredGender !== me.Gender) continue;
+        const dist = haversineKm(me.Latitude, me.Longitude, u.Latitude, u.Longitude);
+        if (dist > Math.min(me.MaxDistance, u.MaxDistance)) continue;
+
+        const uTags = this.getUserTagIds(u.UserID);
+        const sharedCount = uTags.filter(id => myTags.has(id)).length;
+
+        let score = 0;
+        if (u.Intent === me.Intent) score += 35;
+        else if (['RELATIONSHIP', 'MARRIAGE'].includes(u.Intent) && ['RELATIONSHIP', 'MARRIAGE'].includes(me.Intent)) score += 18;
+        else score += 6;
+        score += Math.min(35, sharedCount * 10);
+        score += Math.max(0, Math.round(20 - dist * 0.25));
+        score += Math.max(0, 10 - Math.abs(myAge - uAge));
+
+        scored.push({
+          UserID: uid,
+          TargetID: u.UserID,
+          RecDate: today,
+          Score: Math.min(99, score),
+          DistanceKm: Math.max(1, Math.round(dist)),
+          SharedInterests: sharedCount
+        });
+      }
+      scored.sort((a, b) => b.Score - a.Score);
+      cached = scored.slice(0, 30);
+      db.data.DailyRecommendation.push(...cached);
+      db.log(`CACHE WRITE DailyRecommendation: ${cached.length} rows (cap 30) for User #${uid}.`);
+      db.save();
+    }
+
+    return cached
+      .filter(r => !swipedIds.has(r.TargetID) && !blockedIds.has(r.TargetID) && !matchedIds.has(r.TargetID))
+      .sort((a, b) => b.Score - a.Score);
+  },
+
+  supersUsedToday(uid) {
+    const today = todayStr();
+    return db.data.Swipes.filter(
+      s => s.SwiperID === uid && s.Action === 'SUPER' && s.SwipeTime.slice(0, 10) === today
+    ).length;
+  },
+
+  // -----------------------------------------------------------------------
+  // Domain Logic: Swipes, Ordered Locking, Matches, 72h Expiry
+  // -----------------------------------------------------------------------
+  swipe(targetId, action) {
+    const uid = this.currentUserId;
+    if (!uid) return;
+    const zh = this.lang === 'zh';
+
+    if (db.data.Swipes.some(s => s.SwiperID === uid && s.TargetID === targetId)) {
+      this.showToast(zh ? '您已滑過此使用者' : 'UNIQUE(SwiperID, TargetID): Already swiped.', 'warn');
+      return;
+    }
+    if (action === 'SUPER' && this.supersUsedToday(uid) >= 3) {
+      this.showToast(zh ? '今日超級喜歡已達上限（3 次）' : 'Daily SUPER limit reached (3/day).', 'warn');
+      return;
+    }
+
+    const lo = Math.min(uid, targetId);
+    const hi = Math.max(uid, targetId);
+    db.log(`TXN LOCK: SELECT Users WHERE UserID IN (${lo}, ${hi}) ORDER BY UserID FOR UPDATE`);
+
+    const swipeId = Math.max(0, ...db.data.Swipes.map(s => s.SwipeID)) + 1;
+    db.data.Swipes.push({
+      SwipeID: swipeId,
+      SwiperID: uid,
+      TargetID: targetId,
+      Action: action,
+      SwipeTime: new Date().toISOString()
+    });
+
+    const target = db.data.Users.find(u => u.UserID === targetId);
+    if (action === 'LIKE' || action === 'SUPER') {
+      const reciprocal = db.data.Swipes.find(
+        s => s.SwiperID === targetId && s.TargetID === uid && (s.Action === 'LIKE' || s.Action === 'SUPER')
+      );
+      if (reciprocal) {
+        this.createMatch(uid, targetId);
+        this.lastLikedTargetId = null;
+      } else {
+        this.lastLikedTargetId = targetId;
+        this.showToast(`${action === 'SUPER' ? '★ SUPER' : '♥ LIKE'} → ${target?.FirstName || ''}`, 'info');
+      }
+    } else {
+      this.lastLikedTargetId = null;
+      this.showToast(`PASS → ${target?.FirstName || ''}`, 'info');
+    }
+
+    db.save();
+    this.renderChrome();
+    this.render();
+  },
+
+  createMatch(uidA, uidB) {
+    const lo = Math.min(uidA, uidB);
+    const hi = Math.max(uidA, uidB);
+    const existing = db.data.Matches.find(m => m.UserAID === lo && m.UserBID === hi);
+    if (existing) return existing;
+
+    const now = Date.now();
+    const matchId = Math.max(0, ...db.data.Matches.map(m => m.MatchID)) + 1;
+    const match = {
+      MatchID: matchId,
+      UserAID: lo,
+      UserBID: hi,
+      Status: 'PENDING',
+      CreatedAt: new Date(now).toISOString(),
+      ExpireTime: new Date(now + 72 * 3600 * 1000).toISOString()
+    };
+    db.data.Matches.push(match);
+    db.log(`MATCH CREATED: #${matchId} (${lo},${hi}) Status=PENDING, ExpireTime=+72h`);
+    this.selectedMatchId = matchId;
+    this.showToast(this.lang === 'zh' ? '🎉 配對成功！請於 72 小時內雙方發言' : '🎉 It’s a Match! Both must reply within 72h.', 'success');
+    return match;
+  },
+
+  simulateMutualLike(targetId) {
+    const uid = this.currentUserId;
+    if (!uid || !targetId) return;
+    if (!db.data.Swipes.some(s => s.SwiperID === targetId && s.TargetID === uid)) {
+      const swipeId = Math.max(0, ...db.data.Swipes.map(s => s.SwipeID)) + 1;
+      db.data.Swipes.push({
+        SwipeID: swipeId,
+        SwiperID: targetId,
+        TargetID: uid,
+        Action: 'LIKE',
+        SwipeTime: new Date().toISOString()
+      });
+    }
+    this.createMatch(uid, targetId);
+    this.lastLikedTargetId = null;
+    db.save();
+    this.currentTab = 'matches';
+    this.renderChrome();
+    this.render();
+  },
+
+  expirePendingMatches(silent = false) {
+    const now = Date.now();
+    let changed = 0;
+    db.data.Matches.forEach(m => {
+      if (m.Status === 'PENDING' && new Date(m.ExpireTime).getTime() <= now) {
+        m.Status = 'EXPIRED';
+        changed++;
+        db.log(`EVENT EXPIRE: Match #${m.MatchID} PENDING → EXPIRED`);
+      }
+    });
+    if (changed > 0) {
+      db.save();
+      if (!silent) this.showToast(`Expiry sweep updated ${changed} match(es).`, 'warn');
+    } else if (!silent) {
+      this.showToast(this.lang === 'zh' ? '沒有逾期的待互動配對' : 'No expired PENDING matches found.', 'info');
+    }
+  },
+
+  runExpirySweep() {
+    this.expirePendingMatches(false);
+    this.renderChrome();
+    this.render();
+  },
+
+  updateCountdowns() {
+    if (!this.currentUser()) return;
+    const now = Date.now();
+    let expiredAny = false;
+    document.querySelectorAll('[data-expire-ts]').forEach(el => {
+      const ts = Number(el.getAttribute('data-expire-ts'));
+      const diff = ts - now;
+      if (diff <= 0) {
+        el.textContent = '00:00:00';
+        expiredAny = true;
+      } else {
+        el.textContent = fmtCountdown(diff);
+      }
+    });
+    if (expiredAny) {
+      this.expirePendingMatches(true);
+      this.renderChrome();
+      this.render();
+    }
+  },
+
+  // -----------------------------------------------------------------------
+  // Render Dispatcher
+  // -----------------------------------------------------------------------
+  render() {
+    const main = document.getElementById('main-content');
+    if (this.currentTab === 'discover') this.renderDiscover(main);
+    else if (this.currentTab === 'matches') this.renderMatches(main);
+    else if (this.currentTab === 'profile') this.renderProfile(main);
+    else if (this.currentTab === 'admin') this.renderAdmin(main);
+    else if (this.currentTab === 'db') this.renderDbInspector(main);
+  },
+
+  avatarBlock(user, sizeClass = 'h-64') {
+    const idx = (user?.UserID || 0) % AVATAR_GRADIENTS.length;
+    const grad = AVATAR_GRADIENTS[idx];
+    const initials = `${(user?.FirstName || '?')[0]}${(user?.LastName || '')[0] || ''}`.toUpperCase();
+    return `
+      <div class="w-full ${sizeClass} bg-gradient-to-br ${grad} flex flex-col items-center justify-center text-white select-none relative overflow-hidden">
+        <div class="w-24 h-24 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center text-3xl font-extrabold border border-white/30 shadow-inner">
+          ${esc(initials)}
+        </div>
+        <div class="absolute top-3 right-3 text-[10px] font-bold bg-black/25 backdrop-blur-sm px-2 py-0.5 rounded-full">18+ ✓</div>
+      </div>
+    `;
+  },
+
+  // -----------------------------------------------------------------------
+  // View: Discover
+  // -----------------------------------------------------------------------
+  renderDiscover(container) {
+    const t = this.t();
+    const zh = this.lang === 'zh';
+    const uid = this.currentUserId;
+    const recs = this.getDailyRecommendations(uid);
+    const supersLeft = Math.max(0, 3 - this.supersUsedToday(uid));
+    const lastLiked = this.lastLikedTargetId
+      ? db.data.Users.find(u => u.UserID === this.lastLikedTargetId)
+      : null;
+
+    const demoBanner = lastLiked ? `
+      <div class="max-w-md mx-auto mb-4 bg-[#E8F3EF] border border-[#2E6F5E]/30 rounded-xl p-3 flex items-center justify-between gap-3">
+        <div class="text-xs text-[#1E293B]">
+          ${esc(t.lastLikedBanner)} <strong>(${esc(lastLiked.FirstName)})</strong>
+        </div>
+        <button onclick="app.simulateMutualLike(${lastLiked.UserID})" class="shrink-0 text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-[#2E6F5E] text-white hover:opacity-95">
+          ${esc(t.simPartnerLike)}
+        </button>
+      </div>
+    ` : '';
+
+    if (recs.length === 0) {
+      container.innerHTML = `
+        ${demoBanner}
+        <div class="max-w-md mx-auto bg-white border border-[#E5E2DC] rounded-2xl p-8 text-center shadow-sm">
+          <div class="text-3xl mb-2">☕</div>
+          <h2 class="font-extrabold text-base mb-1">${esc(t.noCards)}</h2>
+          <p class="text-xs text-[#64748B] mb-4">${esc(t.noCardsHint)}</p>
+          <button onclick="app.setTab('profile')" class="px-4 py-2 rounded-xl bg-[#2E6F5E] text-white text-xs font-bold">${esc(t.profile)}</button>
+        </div>
+      `;
+      return;
+    }
+
+    const top = recs[0];
+    const target = db.data.Users.find(u => u.UserID === top.TargetID);
+    const age = calcAge(target.Birthday);
+    const targetTags = this.getUserTagIds(target.UserID).map(id => {
+      const tag = db.data.InterestTags.find(x => x.TagID === id);
+      return tag ? (zh ? tag.TagNameZH : tag.TagName) : '';
+    }).filter(Boolean);
+
+    container.innerHTML = `
+      <div class="max-w-md mx-auto mb-3 flex items-center justify-between text-xs text-[#64748B] font-semibold">
+        <span>${esc(t.dailyCap)}: <strong class="text-[#1E293B]">${recs.length} / 30</strong></span>
+        <span>${esc(t.superLeft)}: <strong class="text-[#2E6F5E]">${supersLeft} / 3</strong></span>
+      </div>
+
+      ${demoBanner}
+
+      <div class="pop-in max-w-md mx-auto bg-white border border-[#E5E2DC] rounded-2xl shadow-sm overflow-hidden">
+        ${this.avatarBlock(target, 'h-60')}
+        <div class="p-5">
+          <div class="flex items-start justify-between gap-2 mb-1">
+            <div>
+              <h2 class="text-xl font-extrabold text-[#1E293B]">${esc(target.FirstName)} ${esc(target.LastName)}, ${age}</h2>
+              <p class="text-xs text-[#64748B]">~${top.DistanceKm} ${esc(t.kmAway)} • ${esc(target.City)}</p>
+            </div>
+            <div class="shrink-0 text-right">
+              <div class="text-[10px] font-bold uppercase text-[#64748B]">${esc(t.score)}</div>
+              <div class="text-lg font-extrabold text-[#2E6F5E]">${top.Score}</div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5 my-3">
+            <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#E8F3EF] text-[#2E6F5E]">${esc(t.intentLabels[target.Intent] || target.Intent)}</span>
+            ${top.SharedInterests > 0 ? `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#F2F0EC] text-[#1E293B]">${top.SharedInterests} ${esc(t.shared)}</span>` : ''}
+          </div>
+
+          <p class="text-sm text-[#1E293B] leading-relaxed mb-3">${esc(target.Bio || '')}</p>
+
+          <div class="flex flex-wrap gap-1.5 mb-5">
+            ${targetTags.map(name => `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-md border border-[#E5E2DC] bg-[#FAF9F6] text-[#64748B]">#${esc(name)}</span>`).join('')}
+          </div>
+
+          <div class="grid grid-cols-3 gap-2.5">
+            <button onclick="app.swipe(${target.UserID}, 'PASS')" class="py-2.5 rounded-xl border border-[#E5E2DC] bg-white hover:bg-[#FBECEB] hover:text-[#D9534F] hover:border-[#F3C6C4] font-bold text-sm transition">
+              ✕ ${esc(t.pass)}
+            </button>
+            <button onclick="app.swipe(${target.UserID}, 'SUPER')" class="py-2.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-sm transition">
+              ★ ${esc(t.super)}
+            </button>
+            <button onclick="app.swipe(${target.UserID}, 'LIKE')" class="py-2.5 rounded-xl bg-[#2E6F5E] hover:opacity-95 text-white font-bold text-sm transition">
+              ♥ ${esc(t.like)}
+            </button>
+          </div>
+
+          <div class="mt-4 pt-3 border-t border-[#E5E2DC] flex items-center justify-end gap-3 text-[11px] font-semibold text-[#64748B]">
+            <button onclick="app.openReportModal(${target.UserID})" class="hover:text-[#D9534F]">${esc(t.report)}</button>
+            <button onclick="app.blockUser(${target.UserID})" class="hover:text-[#D9534F]">${esc(t.block)}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  // -----------------------------------------------------------------------
+  // View: Matches & Chat
+  // -----------------------------------------------------------------------
+  selectMatch(matchId) {
+    this.selectedMatchId = matchId;
+    this.renderMatches(document.getElementById('main-content'));
+  },
+
+  renderMatches(container) {
+    this.expirePendingMatches(true);
+    const t = this.t();
+    const uid = this.currentUserId;
+    const myMatches = db.data.Matches
+      .filter(m => m.UserAID === uid || m.UserBID === uid)
+      .sort((a, b) => new Date(b.CreatedAt) - new Date(a.CreatedAt));
+
+    if (myMatches.length === 0) {
+      container.innerHTML = `
+        <div class="max-w-lg mx-auto bg-white border border-[#E5E2DC] rounded-2xl p-8 text-center shadow-sm">
+          <div class="text-3xl mb-2">💬</div>
+          <h2 class="font-extrabold text-base mb-1">${esc(t.matchesTitle)}</h2>
+          <p class="text-xs text-[#64748B] mb-4">${esc(t.noMatches)}</p>
+          <button onclick="app.setTab('discover')" class="px-4 py-2 rounded-xl bg-[#2E6F5E] text-white text-xs font-bold">${esc(t.discover)}</button>
+        </div>
+      `;
+      return;
+    }
+
+    if (!this.selectedMatchId || !myMatches.some(m => m.MatchID === this.selectedMatchId)) {
+      this.selectedMatchId = myMatches[0].MatchID;
+    }
+    const activeMatch = myMatches.find(m => m.MatchID === this.selectedMatchId);
+    const partnerId = activeMatch.UserAID === uid ? activeMatch.UserBID : activeMatch.UserAID;
+    const partner = db.data.Users.find(u => u.UserID === partnerId);
+    const msgs = db.data.Messages.filter(x => x.MatchID === activeMatch.MatchID);
+    const locked = activeMatch.Status === 'EXPIRED' || activeMatch.Status === 'CANCELLED';
+
+    const statusBadge = st => {
+      if (st === 'ACTIVE') return 'bg-[#E8F3EF] text-[#2E6F5E]';
+      if (st === 'PENDING') return 'bg-amber-50 text-amber-800 border border-amber-200';
+      return 'bg-[#FBECEB] text-[#D9534F]';
+    };
+
+    const listHtml = myMatches.map(m => {
+      const pid = m.UserAID === uid ? m.UserBID : m.UserAID;
+      const p = db.data.Users.find(u => u.UserID === pid);
+      const isSel = m.MatchID === activeMatch.MatchID;
+      const expTs = new Date(m.ExpireTime).getTime();
+      return `
+        <button onclick="app.selectMatch(${m.MatchID})" class="w-full text-left p-3 rounded-xl border transition ${isSel ? 'bg-[#F2F0EC] border-[#1E293B]/20' : 'bg-white border-[#E5E2DC] hover:bg-[#FAF9F6]'}">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <span class="font-bold text-sm text-[#1E293B]">${esc(p?.FirstName || '')} ${esc(p?.LastName || '')}</span>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${statusBadge(m.Status)}">${m.Status}</span>
+          </div>
+          ${m.Status === 'PENDING' ? `
+            <div class="text-[11px] font-semibold text-amber-700">⏱ <span data-expire-ts="${expTs}">${fmtCountdown(expTs - Date.now())}</span></div>
+          ` : `<div class="text-[11px] text-[#64748B]">Match #${m.MatchID}</div>`}
+        </button>
+      `;
+    }).join('');
+
+    const msgsHtml = msgs.length === 0
+      ? `<div class="text-xs text-[#64748B] text-center py-10">${this.lang === 'zh' ? '送出第一則訊息開啟對話！' : 'Say hi to start the 72h conversation!'}</div>`
+      : msgs.map(msg => {
+          const mine = msg.SenderID === uid;
+          return `
+            <div class="flex ${mine ? 'justify-end' : 'justify-start'}">
+              <div class="max-w-[78%] px-3.5 py-2 rounded-2xl text-sm ${mine ? 'bg-[#2E6F5E] text-white' : 'bg-[#F2F0EC] text-[#1E293B]'}">
+                <div>${esc(msg.Content)}</div>
+                <div class="text-[10px] mt-1 ${mine ? 'text-white/75' : 'text-[#64748B]'}">${esc(timeShort(msg.SentTime))}</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+    container.innerHTML = `
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="bg-white border border-[#E5E2DC] rounded-2xl p-4 h-fit">
+          <h2 class="font-extrabold text-sm mb-3">${esc(t.matchesTitle)} (${myMatches.length})</h2>
+          <div class="space-y-2">${listHtml}</div>
+        </div>
+
+        <div class="md:col-span-2 bg-white border border-[#E5E2DC] rounded-2xl flex flex-col overflow-hidden min-h-[460px]">
+          <div class="p-4 border-b border-[#E5E2DC] flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="font-extrabold text-base">${esc(partner?.FirstName || '')} ${esc(partner?.LastName || '')}, ${calcAge(partner?.Birthday)}</div>
+              <div class="text-xs text-[#64748B]">Match #${activeMatch.MatchID} • ${activeMatch.Status}</div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="app.openReportModal(${partnerId})" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-[#E5E2DC] hover:bg-[#FBECEB] hover:text-[#D9534F]">${esc(t.report)}</button>
+              <button onclick="app.blockUser(${partnerId})" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-[#F3C6C4] text-[#D9534F] hover:bg-[#FBECEB]">${esc(t.block)}</button>
+            </div>
+          </div>
+
+          <div class="px-4 py-2 text-xs font-semibold ${activeMatch.Status === 'ACTIVE' ? 'bg-[#E8F3EF] text-[#2E6F5E]' : activeMatch.Status === 'PENDING' ? 'bg-amber-50 text-amber-800' : 'bg-[#FBECEB] text-[#D9534F]'}">
+            ${esc(activeMatch.Status === 'ACTIVE' ? t.activeNote : activeMatch.Status === 'PENDING' ? t.pendingNote : activeMatch.Status === 'CANCELLED' ? t.cancelledLock : t.expiredLock)}
+          </div>
+
+          <div class="flex-1 p-4 space-y-2.5 overflow-y-auto max-h-[340px]">${msgsHtml}</div>
+
+          ${activeMatch.Status === 'PENDING' ? `
+            <div class="px-4 py-2 border-t border-[#E5E2DC] bg-[#FAF9F6] flex flex-wrap gap-2">
+              <button onclick="app.simulatePartnerReply(${activeMatch.MatchID})" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#2E6F5E]/10 text-[#2E6F5E] hover:bg-[#2E6F5E]/20">${esc(t.simPartnerReply)}</button>
+              <button onclick="app.simulateExpireMatch(${activeMatch.MatchID})" class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#FBECEB] text-[#D9534F] hover:opacity-90">${esc(t.simExpire)}</button>
+            </div>
+          ` : ''}
+
+          <form onsubmit="app.sendMessage(event)" class="p-3 border-t border-[#E5E2DC] flex gap-2">
+            <input name="content" ${locked ? 'disabled' : 'required'} placeholder="${esc(locked ? t.expiredLock : t.chatPlaceholder)}" class="flex-1 border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm disabled:bg-[#F2F0EC]" />
+            <button type="submit" ${locked ? 'disabled' : ''} class="px-4 py-2 rounded-xl bg-[#2E6F5E] text-white text-sm font-bold disabled:opacity-40">${esc(t.send)}</button>
+          </form>
+        </div>
+      </div>
+    `;
+  },
+
+  sendMessage(e) {
+    e.preventDefault();
+    this.expirePendingMatches(true);
+    const match = db.data.Matches.find(m => m.MatchID === this.selectedMatchId);
+    if (!match || match.Status === 'EXPIRED' || match.Status === 'CANCELLED') {
+      this.showToast(this.t().expiredLock, 'error');
+      this.render();
+      return;
+    }
+    const content = String(new FormData(e.target).get('content') || '').trim();
+    if (!content) return;
+    this.insertMessageAndTrigger(match, this.currentUserId, content);
+    this.renderChrome();
+    this.renderMatches(document.getElementById('main-content'));
+  },
+
+  insertMessageAndTrigger(match, senderId, content) {
+    const msgId = Math.max(0, ...db.data.Messages.map(m => m.MessageID)) + 1;
+    db.data.Messages.push({
+      MessageID: msgId,
+      MatchID: match.MatchID,
+      SenderID: senderId,
+      Content: content,
+      SentTime: new Date().toISOString()
+    });
+    // Simulated MySQL AFTER INSERT Trigger
+    const distinctSenders = new Set(
+      db.data.Messages.filter(m => m.MatchID === match.MatchID).map(m => m.SenderID)
+    );
+    if (match.Status === 'PENDING' && distinctSenders.size >= 2) {
+      match.Status = 'ACTIVE';
+      db.log(`TRIGGER AFTER INSERT (Messages): Match #${match.MatchID} has 2 distinct senders → PENDING upgraded to ACTIVE!`);
+      this.showToast(this.lang === 'zh' ? '🎉 觸發器啟動：雙方皆已發言，配對升級為 ACTIVE！' : '🎉 Trigger fired: Both replied! Match upgraded to ACTIVE.', 'success');
+    }
+    db.save();
+  },
+
+  simulatePartnerReply(matchId) {
+    const match = db.data.Matches.find(m => m.MatchID === matchId);
+    if (!match || match.Status !== 'PENDING') return;
+    const partnerId = match.UserAID === this.currentUserId ? match.UserBID : match.UserAID;
+    const reply = this.lang === 'zh' ? '嗨！很高興跟你配對，週末有推薦的咖啡店嗎？' : 'Hey! Great matching with you—any favorite café spot nearby?';
+    this.insertMessageAndTrigger(match, partnerId, reply);
+    this.renderChrome();
+    this.renderMatches(document.getElementById('main-content'));
+  },
+
+  simulateExpireMatch(matchId) {
+    const match = db.data.Matches.find(m => m.MatchID === matchId);
+    if (!match) return;
+    match.ExpireTime = new Date(Date.now() - 3600 * 1000).toISOString();
+    this.expirePendingMatches(false);
+    this.renderChrome();
+    this.renderMatches(document.getElementById('main-content'));
+  },
+
+  // -----------------------------------------------------------------------
+  // View: Profile & Discovery Preferences
+  // -----------------------------------------------------------------------
+  toggleInterest(tagId) {
+    const uid = this.currentUserId;
+    const idx = db.data.UserInterest.findIndex(x => x.UserID === uid && x.TagID === tagId);
+    if (idx >= 0) db.data.UserInterest.splice(idx, 1);
+    else db.data.UserInterest.push({ UserID: uid, TagID: tagId });
+    this.invalidateRecs(uid);
+    db.save();
+    this.renderProfile(document.getElementById('main-content'));
+  },
+
+  saveProfile(e, goDiscover = false) {
+    e.preventDefault();
+    const u = this.currentUser();
+    const fd = new FormData(e.target);
+    u.Bio = String(fd.get('bio') || '').trim();
+    u.Intent = String(fd.get('intent') || u.Intent);
+    const cityKey = String(fd.get('city') || u.City);
+    const coords = CITY_COORDS.find(c => c.key === cityKey);
+    if (coords) {
+      u.City = coords.key;
+      u.Latitude = coords.lat;
+      u.Longitude = coords.lon;
+    }
+    const minAge = Math.max(18, Math.min(99, Number(fd.get('minAge') || 18)));
+    const maxAge = Math.max(minAge, Math.min(99, Number(fd.get('maxAge') || 35)));
+    u.MinAge = minAge;
+    u.MaxAge = maxAge;
+    u.MaxDistance = Math.max(5, Math.min(500, Number(fd.get('maxDistance') || 60)));
+    u.PreferredGender = String(fd.get('prefGender') || 'ALL');
+    this.invalidateRecs(u.UserID);
+    this.justRegistered = false;
+    db.log(`PROFILE UPDATE: User #${u.UserID} prefs updated; DailyRecommendation cache cleared.`);
+    db.save();
+    this.showToast(this.lang === 'zh' ? '已儲存個人檔案並更新推薦！' : 'Profile saved & recommendations refreshed.', 'success');
+    if (goDiscover) this.setTab('discover');
+    else this.renderProfile(document.getElementById('main-content'));
+  },
+
+  renderProfile(container) {
+    const t = this.t();
+    const zh = this.lang === 'zh';
+    const u = this.currentUser();
+    const age = calcAge(u.Birthday);
+    const myTagIds = new Set(this.getUserTagIds(u.UserID));
+
+    const tagsHtml = db.data.InterestTags.map(tag => {
+      const sel = myTagIds.has(tag.TagID);
+      return `<button type="button" onclick="app.toggleInterest(${tag.TagID})" class="text-xs font-semibold px-3 py-1.5 rounded-full border transition ${sel ? 'bg-[#2E6F5E] text-white border-[#2E6F5E]' : 'bg-white text-[#64748B] border-[#E5E2DC] hover:bg-[#F2F0EC]'}">${esc(zh ? tag.TagNameZH : tag.TagName)}</button>`;
+    }).join('');
+
+    container.innerHTML = `
+      <div class="max-w-2xl mx-auto space-y-4">
+        ${this.justRegistered ? `
+          <div class="bg-[#E8F3EF] border border-[#2E6F5E]/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="font-extrabold text-sm text-[#2E6F5E]">${esc(t.welcomeTitle)}</div>
+              <div class="text-xs text-[#1E293B]">${esc(t.welcomeDesc)}</div>
+            </div>
+            <button onclick="app.setTab('discover')" class="px-4 py-2 rounded-xl bg-[#2E6F5E] text-white text-xs font-bold">${esc(t.goDiscover)}</button>
+          </div>
+        ` : ''}
+
+        <div class="bg-white border border-[#E5E2DC] rounded-2xl p-6 shadow-sm">
+          <div class="flex items-center gap-4 mb-5">
+            <div class="w-16 h-16 rounded-2xl overflow-hidden shrink-0">${this.avatarBlock(u, 'h-16')}</div>
+            <div>
+              <h2 class="text-xl font-extrabold">${esc(u.FirstName)} ${esc(u.LastName)}, ${age}</h2>
+              <p class="text-xs text-[#64748B]">${esc(u.Email)} • ${u.Verified18Plus ? '18+ Verified ✓' : ''} • Role: ${esc(u.Role)}</p>
+            </div>
+          </div>
+
+          <div class="mb-5">
+            <label class="block text-xs font-bold text-[#64748B] mb-2">${esc(t.interests)}</label>
+            <div class="flex flex-wrap gap-2">${tagsHtml}</div>
+          </div>
+
+          <form onsubmit="app.saveProfile(event, false)" class="space-y-4">
+            <div>
+              <label class="block text-xs font-bold text-[#64748B] mb-1">${esc(t.bio)}</label>
+              <textarea name="bio" rows="3" placeholder="${zh ? '寫幾句自我介紹吧...' : 'Tell matches a little about you...'}" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm">${esc(u.Bio)}</textarea>
+            </div>
+
+            <div class="pt-3 border-t border-[#E5E2DC]">
+              <h3 class="font-extrabold text-sm mb-3">${esc(t.prefs)}</h3>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.city)}</label>
+                  <select name="city" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm bg-white">
+                    ${CITY_COORDS.map(c => `<option value="${esc(c.key)}" ${c.key === u.City ? 'selected' : ''}>${esc(zh ? c.zh : c.key)}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.intent)}</label>
+                  <select name="intent" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm bg-white">
+                    ${Object.keys(t.intentLabels).map(k => `<option value="${k}" ${k === u.Intent ? 'selected' : ''}>${esc(t.intentLabels[k])}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.prefGender)}</label>
+                  <select name="prefGender" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm bg-white">
+                    <option value="ALL" ${u.PreferredGender === 'ALL' ? 'selected' : ''}>${esc(t.all)}</option>
+                    <option value="M" ${u.PreferredGender === 'M' ? 'selected' : ''}>${esc(t.male)}</option>
+                    <option value="F" ${u.PreferredGender === 'F' ? 'selected' : ''}>${esc(t.female)}</option>
+                    <option value="OTHER" ${u.PreferredGender === 'OTHER' ? 'selected' : ''}>${esc(t.other)}</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.maxDist)}</label>
+                  <input name="maxDistance" type="number" min="5" max="500" value="${u.MaxDistance}" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.minAge)}</label>
+                  <input name="minAge" type="number" min="18" max="99" value="${u.MinAge}" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-[#64748B] mb-1">${esc(t.maxAge)}</label>
+                  <input name="maxAge" type="number" min="18" max="99" value="${u.MaxAge}" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm" />
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-2 pt-2">
+              <button type="submit" class="px-4 py-2.5 rounded-xl bg-[#1E293B] text-white text-xs font-bold">${esc(t.saveProfile)}</button>
+              <button type="button" onclick="app.setTab('discover')" class="px-4 py-2.5 rounded-xl bg-[#2E6F5E] text-white text-xs font-bold">${esc(t.goDiscover)}</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+  },
+
+  // -----------------------------------------------------------------------
+  // Safety: Report & Block
+  // -----------------------------------------------------------------------
+  openReportModal(targetId) {
+    this.reportTargetId = targetId;
+    const t = this.t();
+    const target = db.data.Users.find(u => u.UserID === targetId);
+    const modal = document.getElementById('report-modal');
+    modal.classList.remove('hidden');
+    modal.innerHTML = `
+      <div class="pop-in bg-white border border-[#E5E2DC] rounded-2xl shadow-xl w-full max-w-md p-5">
+        <h3 class="font-extrabold text-base mb-1">${esc(t.modalReportTitle)}: ${esc(target?.FirstName || '')}</h3>
+        <form onsubmit="app.submitReport(event)" class="space-y-3 mt-3">
+          <textarea name="reason" rows="3" required placeholder="${esc(t.modalReportPlaceholder)}" class="w-full border border-[#E5E2DC] rounded-xl px-3 py-2 text-sm"></textarea>
+          <div class="flex justify-end gap-2">
+            <button type="button" onclick="app.closeReportModal()" class="px-3.5 py-2 rounded-xl border border-[#E5E2DC] text-xs font-bold">${esc(t.cancel)}</button>
+            <button type="submit" class="px-3.5 py-2 rounded-xl bg-[#D9534F] text-white text-xs font-bold">${esc(t.submitReport)}</button>
+          </div>
+        </form>
+      </div>
+    `;
+  },
+
+  closeReportModal() {
+    document.getElementById('report-modal').classList.add('hidden');
+    this.reportTargetId = null;
+  },
+
+  submitReport(e) {
+    e.preventDefault();
+    const reason = String(new FormData(e.target).get('reason') || '').trim();
+    if (!reason || !this.reportTargetId) return;
+    const id = Math.max(0, ...db.data.Reports.map(r => r.ReportID)) + 1;
+    db.data.Reports.push({
+      ReportID: id,
+      ReporterID: this.currentUserId,
+      ReportedID: this.reportTargetId,
+      Reason: reason,
+      Status: 'OPEN',
+      CreatedAt: new Date().toISOString()
+    });
+    db.log(`REPORT #${id}: User #${this.currentUserId} reported #${this.reportTargetId}`);
+    db.save();
+    this.closeReportModal();
+    this.showToast(this.lang === 'zh' ? '檢舉已送交管理後台' : 'Report submitted to Admin queue.', 'success');
+  },
+
+  blockUser(targetId) {
+    const uid = this.currentUserId;
+    if (!db.data.Blocks.some(b => b.BlockerID === uid && b.BlockedID === targetId)) {
+      db.data.Blocks.push({ BlockerID: uid, BlockedID: targetId, CreatedAt: new Date().toISOString() });
+    }
+    const lo = Math.min(uid, targetId);
+    const hi = Math.max(uid, targetId);
+    db.data.Matches.forEach(m => {
+      if (m.UserAID === lo && m.UserBID === hi) m.Status = 'CANCELLED';
+    });
+    db.log(`BLOCK: User #${uid} blocked #${targetId}; related match set to CANCELLED.`);
+    db.save();
+    this.showToast(this.lang === 'zh' ? '已封鎖使用者並解除配對' : 'User blocked and match cancelled.', 'warn');
+    this.renderChrome();
+    this.render();
+  },
+
+  // -----------------------------------------------------------------------
+  // View: Admin Moderation Queue
+  // -----------------------------------------------------------------------
+  resolveReport(reportId, status) {
+    const r = db.data.Reports.find(x => x.ReportID === reportId);
+    if (!r) return;
+    r.Status = status;
+    db.log(`ADMIN AUDIT: Report #${reportId} → ${status}`);
+    db.save();
+    this.renderAdmin(document.getElementById('main-content'));
+  },
+
+  renderAdmin(container) {
+    const t = this.t();
+    const u = this.currentUser();
+    const rows = db.data.Reports.map(r => {
+      const rep = db.data.Users.find(x => x.UserID === r.ReporterID);
+      const tgt = db.data.Users.find(x => x.UserID === r.ReportedID);
+      return `
+        <tr class="border-t border-[#E5E2DC] text-xs">
+          <td class="py-2.5 px-3 font-bold">#${r.ReportID}</td>
+          <td class="py-2.5 px-3">${esc(rep?.FirstName || r.ReporterID)} → <strong>${esc(tgt?.FirstName || r.ReportedID)}</strong></td>
+          <td class="py-2.5 px-3">${esc(r.Reason)}</td>
+          <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${r.Status === 'OPEN' ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-[#E8F3EF] text-[#2E6F5E]'}">${esc(r.Status)}</span></td>
+          <td class="py-2.5 px-3 text-right space-x-1">
+            ${r.Status === 'OPEN' ? `
+              <button onclick="app.resolveReport(${r.ReportID}, 'RESOLVED')" class="px-2 py-1 rounded bg-[#2E6F5E] text-white font-bold text-[10px]">Resolve</button>
+              <button onclick="app.resolveReport(${r.ReportID}, 'DISMISSED')" class="px-2 py-1 rounded border border-[#E5E2DC] font-bold text-[10px]">Dismiss</button>
+            ` : '—'}
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    container.innerHTML = `
+      <div class="space-y-4">
+        <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900">
+          <strong>${esc(t.adminTitle)}</strong> — ${esc(t.adminHint)} (Current Role: <strong>${esc(u.Role)}</strong>)
+        </div>
+        <div class="bg-white border border-[#E5E2DC] rounded-2xl overflow-hidden shadow-sm">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left">
+              <thead class="bg-[#F2F0EC] text-[11px] uppercase text-[#64748B]">
+                <tr>
+                  <th class="py-2 px-3">ID</th>
+                  <th class="py-2 px-3">Parties</th>
+                  <th class="py-2 px-3">Reason</th>
+                  <th class="py-2 px-3">Status</th>
+                  <th class="py-2 px-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody>${rows || '<tr><td colspan="5" class="p-6 text-center text-xs text-[#64748B]">No reports.</td></tr>'}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  // -----------------------------------------------------------------------
+  // View: 10-Table 3NF DB Inspector
+  // -----------------------------------------------------------------------
+  selectDbTable(name) {
+    this.selectedDbTable = name;
+    this.renderDbInspector(document.getElementById('main-content'));
+  },
+
+  renderDbInspector(container) {
+    const t = this.t();
+    const tables = ['Users', 'Photos', 'InterestTags', 'UserInterest', 'Swipes', 'Matches', 'Messages', 'Reports', 'Blocks', 'DailyRecommendation'];
+    const cur = db.data[this.selectedDbTable] || [];
+    const cols = cur.length > 0 ? Object.keys(cur[0]) : [];
+
+    const tabsHtml = tables.map(name => {
+      const active = name === this.selectedDbTable;
+      return `<button onclick="app.selectDbTable('${name}')" class="px-3 py-1.5 rounded-xl text-xs font-bold border ${active ? 'bg-[#1E293B] text-white border-[#1E293B]' : 'bg-white text-[#64748B] border-[#E5E2DC] hover:bg-[#F2F0EC]'}">${name} <span class="opacity-70">(${(db.data[name] || []).length})</span></button>`;
+    }).join('');
+
+    const headHtml = cols.map(c => `<th class="py-2 px-3 whitespace-nowrap">${esc(c)}</th>`).join('');
+    const bodyHtml = cur.map(row => `
+      <tr class="border-t border-[#E5E2DC] text-[11px]">
+        ${cols.map(c => `<td class="py-1.5 px-3 whitespace-nowrap max-w-[220px] truncate">${esc(typeof row[c] === 'object' ? JSON.stringify(row[c]) : row[c])}</td>`).join('')}
+      </tr>
+    `).join('');
+
+    container.innerHTML = `
+      <div class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-extrabold text-base">${esc(t.dbTitle)}</h2>
+          <button onclick="app.runExpirySweep()" class="px-3 py-1.5 rounded-xl bg-[#2E6F5E] text-white text-xs font-bold">${esc(t.runSweep)}</button>
+        </div>
+
+        <div class="flex flex-wrap gap-1.5">${tabsHtml}</div>
+
+        <div class="bg-white border border-[#E5E2DC] rounded-2xl overflow-hidden shadow-sm">
+          <div class="overflow-x-auto max-h-[340px]">
+            ${cur.length > 0
+              ? `<table class="w-full text-left"><thead class="bg-[#F2F0EC] text-[10px] uppercase text-[#64748B] sticky top-0"><tr>${headHtml}</tr></thead><tbody>${bodyHtml}</tbody></table>`
+              : `<div class="p-6 text-center text-xs text-[#64748B]">0 rows in ${esc(this.selectedDbTable)}</div>`}
+          </div>
+        </div>
+
+        <div class="bg-[#1E293B] text-[#E2E8F0] rounded-2xl p-4">
+          <div class="text-xs font-bold mb-2 text-[#94A3B8]">${esc(t.eventLog)}</div>
+          <div class="font-mono text-[11px] space-y-1 max-h-40 overflow-y-auto">
+            ${db.data.logs.map(line => `<div>${esc(line)}</div>`).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+};
+
+document.addEventListener('DOMContentLoaded', () => app.init());
+</script>
+</body>
+</html>
